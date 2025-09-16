@@ -1,0 +1,11 @@
+{
+  "functions": {
+    "pages/api/analyze-tiktok.js": {
+      "maxDuration": 30
+    }
+  },
+  "framework": "nextjs",
+  "public": true,
+  "cleanUrls": true,
+  "trailingSlash": false
+}

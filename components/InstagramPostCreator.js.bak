@@ -1,0 +1,2300 @@
+import React, { useState, useCallback, useRef, useEffect } from 'react';
+import { createPortal } from 'react-dom';
+import { 
+  Calendar, Clock, Hash, MapPin, Image, X, Upload, Instagram, Facebook, Youtube, Linkedin, Video, FileText, Camera, Play, Pause, Plus, Heart, MessageCircle, Send, Bookmark,
+  Smile, FileText as Template, Sparkles, Save, Users, Eye, Volume2, VolumeX, SkipBack, SkipForward, Brain, TrendingUp, Target, Loader, RefreshCw, Check
+} from 'lucide-react';
+import MediaLibrary from './MediaLibrary';
+import HashtagResearchModal from './HashtagResearchModal';
+import { AICaptionService } from '../lib/aiCaptionService';
+import { AIPerformanceService } from '../lib/aiPerformanceService';
+import { AIOptimizerService } from '../lib/aiOptimizerService';
+
+// Simplified emoji database to avoid Unicode issues
+const EMOJI_DATABASE = {
+  recent: ['😊', '🎉', '🔥'],
+  people: ['😀', '😃', '😄', '😁', '😆', '😅', '🤣', '😂', '🙂', '🙃', '😉', '😊', '😇', '🥰', '😍', '🤩', '😘', '😗', '😚', '😙'],
+  nature: ['🌱', '🌿', '🍀', '🌾', '🌵', '🌴', '🌳', '🌲', '🏔️', '⛰️', '🌋', '🏞️', '🏜️', '🏖️', '⛱️', '🌊', '🌀', '🌪️', '☀️', '🌤️'],
+  food: ['🍎', '🍊', '🍋', '🍌', '🍉', '🍇', '🍓', '🍈', '🍒', '🍑', '🥭', '🍍', '🥥', '🥝', '🍅', '🍆', '🥑', '🥦', '🥬', '🥒'],
+  activities: ['⚽', '🏀', '🏈', '⚾', '🥎', '🎾', '🏐', '🏉', '🥏', '🎱', '🏓', '🏸', '🏒', '🏑', '🥍', '🏏', '🥅', '⛳', '🏹', '🎣'],
+  objects: ['📱', '📲', '💻', '⌨️', '🖥️', '🖨️', '🖱️', '🖲️', '🕹️', '💽', '💾', '💿', '📀', '📼', '📷', '📸', '📹', '🎥', '📽️', '🎞️'],
+  symbols: ['❤️', '🧡', '💛', '💚', '💙', '💜', '🖤', '🤍', '🤎', '💔', '❣️', '💕', '💞', '💓', '💗', '💖', '💘', '💝', '💟', '☮️']
+};
+
+const InstagramPostCreator = ({ onSave, onCancel, initialData = {}, isDarkMode = false, selectedPlatform, selectedPostType }) => {
+  const [postData, setPostData] = useState({
+    caption: initialData.caption || '',
+    location: initialData.location || '',
+    tags: initialData.tags || [],
+    selectedMedia: initialData.selectedMedia || null,
+    scheduledDate: initialData.scheduledDate || '',
+    scheduledTime: initialData.scheduledTime || ''
+  });
+
+  const [currentTag, setCurrentTag] = useState('');
+  const [showMediaLibrary, setShowMediaLibrary] = useState(false);
+  
+  // Enhanced popup states
+  const [activePopup, setActivePopup] = useState(null);
+  const [emojiCategory, setEmojiCategory] = useState('recent');
+  const [recentEmojis, setRecentEmojis] = useState(['😊', '🎉', '🔥', '💎', '🚀', '✨']);
+  const [showHashtagResearch, setShowHashtagResearch] = useState(false);
+  
+  // AI Tools states
+  const [activeAiTool, setActiveAiTool] = useState(null);
+  const [aiCaptionLoading, setAiCaptionLoading] = useState(false);
+  const [aiCaptions, setAiCaptions] = useState([]);
+  const [captionStyle, setCaptionStyle] = useState('engaging');
+  
+  // AI Performance Predictor states
+  const [aiPredictionLoading, setAiPredictionLoading] = useState(false);
+  const [aiPrediction, setAiPrediction] = useState(null);
+  const [followerCount, setFollowerCount] = useState(1000);
+  
+  // AI Content Optimizer states
+  const [aiOptimizationLoading, setAiOptimizationLoading] = useState(false);
+  const [aiOptimization, setAiOptimization] = useState(null);
+  
+  // Enhanced video playback state management
+  const [playingVideos, setPlayingVideos] = useState(new Set());
+  const [videoProgress, setVideoProgress] = useState({});
+  const [videoDuration, setVideoDuration] = useState({});
+  const [isMuted, setIsMuted] = useState(true);
+  const videoRefs = useRef({});
+  
+  // Popup refs for positioning
+  const emojiButtonRef = useRef(null);
+  const hashtagButtonRef = useRef(null);
+  const templateButtonRef = useRef(null);
+  const popupRefs = useRef({});
+
+  // Platform configuration
+  const PLATFORM_CONFIG = {
+    instagram: {
+      name: 'Instagram',
+      icon: Instagram,
+      color: 'pink',
+      postTypes: [
+        { id: 'post', label: 'Post', icon: Image, description: 'Standard photo/carousel post' },
+        { id: 'story', label: 'Story', icon: Camera, description: '24-hour temporary content' },
+        { id: 'reel', label: 'Reel', icon: Video, description: 'Short-form video content' }
+      ]
+    },
+    facebook: {
+      name: 'Facebook',
+      icon: Facebook,
+      color: 'blue',
+      postTypes: [
+        { id: 'post', label: 'Post', icon: Image, description: 'Standard post on timeline' },
+        { id: 'story', label: 'Story', icon: Camera, description: '24-hour story content' },
+        { id: 'reel', label: 'Reel', icon: Video, description: 'Short-form video content' }
+      ]
+    },
+    tiktok: {
+      name: 'TikTok',
+      icon: Video,
+      color: 'black',
+      postTypes: [
+        { id: 'video', label: 'Video', icon: Video, description: 'Short-form vertical video' }
+      ]
+    },
+    youtube: {
+      name: 'YouTube',
+      icon: Youtube,
+      color: 'red',
+      postTypes: [
+        { id: 'video', label: 'Video', icon: Video, description: 'Long-form video content' },
+        { id: 'short', label: 'Short', icon: Camera, description: 'Short-form vertical video' }
+      ]
+    },
+    linkedin: {
+      name: 'LinkedIn',
+      icon: Linkedin,
+      color: 'blue',
+      postTypes: [
+        { id: 'post', label: 'Post', icon: Image, description: 'Professional post with image' },
+        { id: 'article', label: 'Article', icon: FileText, description: 'Long-form article' }
+      ]
+    }
+  };
+
+  // Get current platform config
+  const currentPlatform = PLATFORM_CONFIG[selectedPlatform] || PLATFORM_CONFIG.instagram;
+  const currentPostTypeConfig = currentPlatform.postTypes.find(pt => pt.id === selectedPostType) || currentPlatform.postTypes[0];
+
+  // Enhanced aspect ratio logic
+  const getAspectRatio = () => {
+    if (selectedPlatform === 'instagram') {
+      if (selectedPostType === 'story') return '9/16'; // Vertical story
+      if (selectedPostType === 'reel') return '9/16'; // Vertical reel
+      return '1/1'; // Square post
+    }
+    if (selectedPlatform === 'facebook') {
+      if (selectedPostType === 'story') return '9/16'; // Vertical story
+      if (selectedPostType === 'reel') return '9/16'; // Vertical reel
+      return '16/9'; // Landscape post
+    }
+    if (selectedPlatform === 'tiktok') {
+      return '9/16'; // Always vertical
+    }
+    if (selectedPlatform === 'youtube') {
+      if (selectedPostType === 'short') return '9/16'; // Vertical short
+      return '16/9'; // Landscape video
+    }
+    if (selectedPlatform === 'linkedin') {
+      return '4/3'; // Professional aspect ratio
+    }
+    return '4/3'; // Default
+  };
+
+  // Enhanced video event handlers
+  const handleVideoLoadedMetadata = useCallback((videoId, event) => {
+    const duration = event.target.duration;
+    setVideoDuration(prev => ({ ...prev, [videoId]: duration }));
+    setVideoProgress(prev => ({ ...prev, [videoId]: 0 }));
+  }, []);
+
+  const handleVideoTimeUpdate = useCallback((videoId, event) => {
+    const currentTime = event.target.currentTime;
+    setVideoProgress(prev => ({ ...prev, [videoId]: currentTime }));
+  }, []);
+
+  const handleVideoEnded = useCallback((videoId) => {
+    setPlayingVideos(prev => {
+      const newPlayingVideos = new Set(prev);
+      newPlayingVideos.delete(videoId);
+      return newPlayingVideos;
+    });
+  }, []);
+
+  // Enhanced video playback control
+  const toggleVideoPlayback = useCallback((videoId) => {
+    const videoElement = videoRefs.current[videoId];
+    if (!videoElement) return;
+
+    setPlayingVideos(prev => {
+      const newPlayingVideos = new Set(prev);
+      
+      if (newPlayingVideos.has(videoId)) {
+        videoElement.pause();
+        newPlayingVideos.delete(videoId);
+      } else {
+        // Pause all other videos first
+        newPlayingVideos.forEach(id => {
+          const otherVideo = videoRefs.current[id];
+          if (otherVideo && id !== videoId) {
+            otherVideo.pause();
+          }
+        });
+        newPlayingVideos.clear();
+        
+        videoElement.play();
+        newPlayingVideos.add(videoId);
+      }
+      
+      return newPlayingVideos;
+    });
+  }, []);
+
+  // Video progress control
+  const handleProgressBarClick = useCallback((videoId, event) => {
+    const videoElement = videoRefs.current[videoId];
+    if (!videoElement) return;
+
+    const rect = event.currentTarget.getBoundingClientRect();
+    const percentage = (event.clientX - rect.left) / rect.width;
+    const newTime = percentage * videoDuration[videoId];
+    
+    videoElement.currentTime = newTime;
+    setVideoProgress(prev => ({ ...prev, [videoId]: newTime }));
+  }, [videoDuration]);
+
+  // Skip forward/backward
+  const skipVideo = useCallback((videoId, seconds) => {
+    const videoElement = videoRefs.current[videoId];
+    if (!videoElement) return;
+
+    const newTime = Math.max(0, Math.min(videoDuration[videoId] || 0, videoElement.currentTime + seconds));
+    videoElement.currentTime = newTime;
+  }, [videoDuration]);
+
+  // Toggle mute
+  const toggleMute = useCallback(() => {
+    setIsMuted(prev => {
+      const newMuted = !prev;
+      // Apply to all videos
+      Object.values(videoRefs.current).forEach(video => {
+        if (video) video.muted = newMuted;
+      });
+      return newMuted;
+    });
+  }, []);
+
+  // Format time for display
+  const formatTime = (seconds) => {
+    if (!seconds || isNaN(seconds)) return '0:00';
+    const mins = Math.floor(seconds / 60);
+    const secs = Math.floor(seconds % 60);
+    return `${mins}:${secs.toString().padStart(2, '0')}`;
+  };
+
+  // Handle tag addition
+  const handleAddTag = () => {
+    if (currentTag.trim() && !postData.tags.includes(currentTag.trim())) {
+      setPostData(prev => ({
+        ...prev,
+        tags: [...prev.tags, currentTag.trim()]
+      }));
+      setCurrentTag('');
+    }
+  };
+
+  // Handle tag removal
+  const handleRemoveTag = (tagToRemove) => {
+    setPostData(prev => ({
+      ...prev,
+      tags: prev.tags.filter(tag => tag !== tagToRemove)
+    }));
+  };
+
+  // Handle tag input key press
+  const handleTagKeyPress = (e) => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      handleAddTag();
+    }
+  };
+
+  // Handle media selection
+  const handleMediaSelect = (mediaItem) => {
+    setPostData(prev => ({
+      ...prev,
+      selectedMedia: mediaItem
+    }));
+    setShowMediaLibrary(false);
+  };
+
+  // Handle emoji selection
+  const handleEmojiSelect = (emoji) => {
+    setPostData(prev => ({
+      ...prev,
+      caption: prev.caption + emoji
+    }));
+    
+    // Add to recent emojis
+    setRecentEmojis(prev => {
+      const newRecent = [emoji, ...prev.filter(e => e !== emoji)].slice(0, 6);
+      return newRecent;
+    });
+  };
+
+  // Handle hashtag selection from research modal
+  const handleHashtagSelect = (hashtagString) => {
+    setPostData(prev => ({
+      ...prev,
+      caption: prev.caption + (prev.caption.endsWith(' ') ? '' : ' ') + hashtagString
+    }));
+  };
+
+  // Handle AI caption generation
+  const handleGenerateAICaptions = async () => {
+    if (!postData.selectedMedia) {
+      alert('Please select an image first to generate AI captions!');
+      return;
+    }
+
+    if (!postData.selectedMedia.type?.startsWith('image/')) {
+      alert('AI caption generation currently works with images only.');
+      return;
+    }
+
+    setAiCaptionLoading(true);
+    setAiCaptions([]);
+
+    try {
+      console.log('🤖 Starting AI caption generation...');
+      
+      // Convert media URL to base64 if needed
+      let base64Image = postData.selectedMedia.url;
+      
+      // If it's not already base64, we need to convert it
+      if (!base64Image.startsWith('data:')) {
+        // For demo purposes, we'll use the URL directly
+        // In production, you might want to fetch and convert to base64
+        const response = await fetch(postData.selectedMedia.url);
+        const blob = await response.blob();
+        base64Image = await AICaptionService.fileToBase64(blob);
+      }
+
+      const result = await AICaptionService.generateCaptions(
+        base64Image,
+        selectedPlatform,
+        captionStyle
+      );
+
+      if (result.success && result.captions.length > 0) {
+        setAiCaptions(result.captions);
+        console.log(`✅ Generated ${result.captions.length} AI captions!`);
+      } else {
+        throw new Error(result.error || 'Failed to generate captions');
+      }
+    } catch (error) {
+      console.error('❌ AI caption generation failed:', error);
+      
+      // Show fallback captions
+      const fallbackCaptions = AICaptionService.getFallbackCaptions(selectedPlatform, captionStyle);
+      setAiCaptions(fallbackCaptions);
+      
+      alert('AI caption generation encountered an issue. Showing sample captions instead.');
+    } finally {
+      setAiCaptionLoading(false);
+    }
+  };
+
+  // Handle using an AI-generated caption
+  const handleUseAICaption = (caption) => {
+    setPostData(prev => ({
+      ...prev,
+      caption: caption.caption
+    }));
+    setActiveAiTool(null); // Close the AI panel
+  };
+
+  // Handle AI Performance Prediction
+  const handleGenerateAIPerformancePrediction = async () => {
+    if (!postData.selectedMedia) {
+      alert('Please select an image first to predict performance!');
+      return;
+    }
+
+    if (!postData.selectedMedia.type?.startsWith('image/')) {
+      alert('AI performance prediction currently works with images only.');
+      return;
+    }
+
+    if (!postData.caption || postData.caption.trim().length < 10) {
+      alert('Please write a caption (at least 10 characters) to analyze performance! The AI needs to analyze both your image and caption together.');
+      return;
+    }
+
+    setAiPredictionLoading(true);
+    setAiPrediction(null);
+
+    try {
+      console.log('🔮 Starting AI performance prediction...');
+      
+      // Convert media URL to base64 if needed
+      let base64Image = postData.selectedMedia.url;
+      
+      if (!base64Image.startsWith('data:')) {
+        const response = await fetch(postData.selectedMedia.url);
+        const blob = await response.blob();
+        base64Image = await AIPerformanceService.fileToBase64(blob);
+      }
+
+      // Extract hashtags from caption
+      const hashtagRegex = /#[\w\u0590-\u05ff]+/g;
+      const hashtags = postData.caption.match(hashtagRegex) || [];
+      const cleanHashtags = hashtags.map(tag => tag.substring(1)); // Remove #
+
+      const result = await AIPerformanceService.predictPerformance(
+        base64Image,
+        {
+          platform: selectedPlatform,
+          caption: postData.caption,
+          hashtags: cleanHashtags,
+          postTime: postData.scheduledTime || '19:30',
+          followerCount: followerCount,
+          accountType: 'personal'
+        }
+      );
+
+      if (result.success && result.prediction) {
+        setAiPrediction(result.prediction);
+        console.log('✅ Performance prediction completed!');
+        console.log('📊 Score:', result.prediction.performance_prediction?.performance_score);
+      } else {
+        throw new Error(result.error || 'Failed to predict performance');
+      }
+    } catch (error) {
+      console.error('❌ AI performance prediction failed:', error);
+      
+      // Show fallback prediction on error - the service handles this automatically
+      alert('AI performance prediction encountered an issue. Using fallback analysis.');
+    } finally {
+      setAiPredictionLoading(false);
+    }
+  };
+
+  // Handle AI Content Optimization
+  const handleGenerateAIOptimization = async () => {
+    if (!postData.selectedMedia) {
+      alert('Please select an image first to optimize content!');
+      return;
+    }
+
+    if (!postData.selectedMedia.type?.startsWith('image/')) {
+      alert('AI content optimization currently works with images only.');
+      return;
+    }
+
+    if (!postData.caption || postData.caption.trim().length < 5) {
+      alert('Please write a caption (at least 5 characters) to optimize! The AI needs content to analyze and improve.');
+      return;
+    }
+
+    setAiOptimizationLoading(true);
+    setAiOptimization(null);
+
+    try {
+      console.log('🎯 Starting AI content optimization...');
+      
+      // Convert media URL to base64 if needed
+      let base64Image = postData.selectedMedia.url;
+      
+      if (!base64Image.startsWith('data:')) {
+        const response = await fetch(postData.selectedMedia.url);
+        const blob = await response.blob();
+        base64Image = await AIOptimizerService.fileToBase64(blob);
+      }
+
+      // Extract hashtags from caption
+      const hashtagRegex = /#[\w\u0590-\u05ff]+/g;
+      const hashtags = postData.caption.match(hashtagRegex) || [];
+      const cleanHashtags = hashtags.map(tag => tag.substring(1)); // Remove #
+
+      const result = await AIOptimizerService.optimizeContent({
+        imageData: base64Image,
+        caption: postData.caption,
+        hashtags: cleanHashtags,
+        platform: selectedPlatform,
+        postTime: postData.scheduledTime || '19:30',
+        followerCount: followerCount,
+        accountType: 'personal'
+      });
+
+      if (result.success && result.optimization) {
+        setAiOptimization(result.optimization);
+        console.log('✅ Content optimization completed!');
+        console.log('📈 Improvement:', result.optimization.improvement_summary?.performance_boost);
+      } else {
+        throw new Error(result.error || 'Failed to optimize content');
+      }
+    } catch (error) {
+      console.error('❌ AI content optimization failed:', error);
+      
+      // Show fallback optimization on error - the service handles this automatically
+      alert('AI content optimization encountered an issue. Using fallback analysis.');
+    } finally {
+      setAiOptimizationLoading(false);
+    }
+  };
+
+  // Apply optimized content
+  const handleApplyOptimization = () => {
+    if (!aiOptimization?.improvements) return;
+    
+    const improvements = aiOptimization.improvements;
+    
+    // Apply optimized caption
+    if (improvements.optimized_caption) {
+      setPostData(prev => ({
+        ...prev,
+        caption: improvements.optimized_caption
+      }));
+    }
+    
+    // Apply optimized timing
+    if (improvements.optimal_posting_time) {
+      setPostData(prev => ({
+        ...prev,
+        scheduledTime: improvements.optimal_posting_time
+      }));
+    }
+    
+    // Close the AI tool panel
+    setActiveAiTool(null);
+    
+    console.log('✅ Optimizations applied successfully!');
+  };
+
+  // Handle popup positioning
+  const getPopupPosition = (buttonRef) => {
+    if (!buttonRef?.current) return {};
+    
+    const rect = buttonRef.current.getBoundingClientRect();
+    const viewportWidth = window.innerWidth;
+    
+    let top = rect.top - 10;
+    let left = rect.left;
+    
+    if (top < 300) {
+      top = rect.bottom + 10;
+    }
+    
+    if (left + 300 > viewportWidth) {
+      left = viewportWidth - 310;
+    }
+    
+    return { top, left };
+  };
+
+  // Close popup when clicking outside
+  useEffect(() => {
+    const handleClickOutside = (event) => {
+      if (activePopup && popupRefs.current[activePopup] && !popupRefs.current[activePopup].contains(event.target)) {
+        const buttonRef = activePopup === 'emoji' ? emojiButtonRef : 
+                         activePopup === 'hashtag' ? hashtagButtonRef : 
+                         activePopup === 'template' ? templateButtonRef : null;
+        
+        if (buttonRef?.current && !buttonRef.current.contains(event.target)) {
+          setActivePopup(null);
+        }
+      }
+    };
+
+    const handleEscape = (event) => {
+      if (event.key === 'Escape') {
+        setActivePopup(null);
+      }
+    };
+
+    document.addEventListener('mousedown', handleClickOutside);
+    document.addEventListener('keydown', handleEscape);
+    
+    return () => {
+      document.removeEventListener('mousedown', handleClickOutside);
+      document.removeEventListener('keydown', handleEscape);
+    };
+  }, [activePopup]);
+
+  // Handle form submission
+  const handleSubmit = (e) => {
+    e.preventDefault();
+    
+    if (!postData.selectedMedia) {
+      alert('Please select media for your post');
+      return;
+    }
+    if (!postData.caption.trim()) {
+      alert('Please add a caption for your post');
+      return;
+    }
+    if (!postData.scheduledDate || !postData.scheduledTime) {
+      alert('Please set a scheduled date and time');
+      return;
+    }
+
+    const postToSave = {
+      ...postData,
+      platform: selectedPlatform,
+      postType: selectedPostType,
+      id: Date.now().toString(),
+      status: 'scheduled'
+    };
+
+    onSave(postToSave);
+  };
+
+  // Character count for caption
+  const characterCount = postData.caption.length;
+  const maxCharacters = selectedPlatform === 'twitter' ? 280 : 2200;
+  const isNearLimit = characterCount > maxCharacters * 0.8;
+  const isOverLimit = characterCount > maxCharacters;
+
+  // Render platform-specific preview
+  const renderPreview = () => {
+    if (!postData.selectedMedia && !postData.caption) {
+      return (
+        <div className={`p-8 text-center ${isDarkMode ? 'text-gray-400' : 'text-gray-500'}`}>
+          <Eye size={48} className="mx-auto mb-4 opacity-50" />
+          <p>Add media and caption to see preview</p>
+        </div>
+      );
+    }
+
+    if (selectedPlatform === 'instagram') {
+      return (
+        <div className={`${isDarkMode ? 'bg-gray-800' : 'bg-white'} rounded-xl p-4 shadow-lg max-w-sm mx-auto`}>
+          {/* Instagram Header */}
+          <div className="flex items-center gap-3 mb-3">
+            <div className="w-8 h-8 rounded-full bg-gradient-to-tr from-yellow-400 via-red-500 to-purple-600 p-0.5">
+              <div className={`w-full h-full rounded-full ${isDarkMode ? 'bg-gray-800' : 'bg-white'} flex items-center justify-center`}>
+                <Users size={14} className={isDarkMode ? 'text-gray-400' : 'text-gray-600'} />
+              </div>
+            </div>
+            <div>
+              <p className="font-semibold text-sm">your_account</p>
+              {postData.location && (
+                <p className={`text-xs ${isDarkMode ? 'text-gray-400' : 'text-gray-600'}`}>{postData.location}</p>
+              )}
+            </div>
+          </div>
+
+          {/* Instagram Media */}
+          {postData.selectedMedia && (
+            <div className="relative mb-3">
+              {postData.selectedMedia.type?.startsWith('video') ? (
+                <div className="relative">
+                  <video
+                    ref={el => {
+                      if (el) {
+                        videoRefs.current[`preview-${postData.selectedMedia.id}`] = el;
+                        el.muted = isMuted;
+                      }
+                    }}
+                    src={postData.selectedMedia.url}
+                    className="w-full rounded-lg object-cover"
+                    style={{ aspectRatio: getAspectRatio() }}
+                    onLoadedMetadata={(e) => handleVideoLoadedMetadata(`preview-${postData.selectedMedia.id}`, e)}
+                    onTimeUpdate={(e) => handleVideoTimeUpdate(`preview-${postData.selectedMedia.id}`, e)}
+                    onEnded={() => handleVideoEnded(`preview-${postData.selectedMedia.id}`)}
+                    muted={isMuted}
+                  />
+                  
+                  <VideoControls videoId={`preview-${postData.selectedMedia.id}`} isPreview={true} />
+                </div>
+              ) : (
+                <img
+                  src={postData.selectedMedia.url}
+                  alt="Preview"
+                  className="w-full rounded-lg object-cover"
+                  style={{ aspectRatio: getAspectRatio() }}
+                />
+              )}
+            </div>
+          )}
+
+          {/* Instagram Actions */}
+          <div className="flex items-center justify-between mb-3">
+            <div className="flex items-center gap-4">
+              <Heart size={20} className={isDarkMode ? 'text-gray-300' : 'text-gray-800'} />
+              <MessageCircle size={20} className={isDarkMode ? 'text-gray-300' : 'text-gray-800'} />
+              <Send size={20} className={isDarkMode ? 'text-gray-300' : 'text-gray-800'} />
+            </div>
+            <Bookmark size={20} className={isDarkMode ? 'text-gray-300' : 'text-gray-800'} />
+          </div>
+
+          {/* Instagram Caption */}
+          {postData.caption && (
+            <div className="text-sm">
+              <span className="font-semibold">your_account</span>{' '}
+              <span className={isDarkMode ? 'text-gray-300' : 'text-gray-800'}>
+                {postData.caption}
+              </span>
+            </div>
+          )}
+
+          {/* Instagram Tags */}
+          {postData.tags.length > 0 && (
+            <div className="mt-2 text-sm">
+              {postData.tags.map((tag, index) => (
+                <span key={index} className="text-blue-500 mr-1">
+                  #{tag}
+                </span>
+              ))}
+            </div>
+          )}
+        </div>
+      );
+    }
+
+    // Default preview for other platforms
+    return (
+      <div className={`${isDarkMode ? 'bg-gray-800' : 'bg-white'} rounded-xl p-4 shadow-lg max-w-sm mx-auto`}>
+        {postData.selectedMedia && (
+          <div className="relative mb-3">
+            {postData.selectedMedia.type?.startsWith('video') ? (
+              <div className="relative">
+                <video
+                  ref={el => {
+                    if (el) {
+                      videoRefs.current[`preview-${postData.selectedMedia.id}`] = el;
+                      el.muted = isMuted;
+                    }
+                  }}
+                  src={postData.selectedMedia.url}
+                  className="w-full rounded-lg object-cover"
+                  style={{ aspectRatio: getAspectRatio() }}
+                  onLoadedMetadata={(e) => handleVideoLoadedMetadata(`preview-${postData.selectedMedia.id}`, e)}
+                  onTimeUpdate={(e) => handleVideoTimeUpdate(`preview-${postData.selectedMedia.id}`, e)}
+                  onEnded={() => handleVideoEnded(`preview-${postData.selectedMedia.id}`)}
+                  muted={isMuted}
+                />
+                
+                <VideoControls videoId={`preview-${postData.selectedMedia.id}`} isPreview={true} />
+              </div>
+            ) : (
+              <img
+                src={postData.selectedMedia.url}
+                alt="Preview"
+                className="w-full rounded-lg object-cover"
+                style={{ aspectRatio: getAspectRatio() }}
+              />
+            )}
+          </div>
+        )}
+        {postData.caption && (
+          <p className={`text-sm ${isDarkMode ? 'text-gray-300' : 'text-gray-800'}`}>
+            {postData.caption}
+          </p>
+        )}
+      </div>
+    );
+  };
+
+
+
+  // Enhanced video controls component
+  const VideoControls = ({ videoId, isPreview = false }) => {
+    const currentProgress = videoProgress[videoId] || 0;
+    const currentDuration = videoDuration[videoId] || 0;
+    const progressPercentage = currentDuration > 0 ? (currentProgress / currentDuration) * 100 : 0;
+
+    if (!postData.selectedMedia?.type?.startsWith('video') || !currentDuration) {
+      return null;
+    }
+
+    return (
+      <div className={`absolute bottom-0 left-0 right-0 p-3 bg-gradient-to-t from-black/80 to-transparent ${isPreview ? 'rounded-b-lg' : 'rounded-b-xl'}`}>
+        {/* Progress Bar */}
+        <div 
+          className="w-full h-1 bg-white/30 rounded-full mb-3 cursor-pointer"
+          onClick={(e) => handleProgressBarClick(videoId, e)}
+        >
+          <div 
+            className="h-full bg-white rounded-full transition-all duration-150"
+            style={{ width: `${progressPercentage}%` }}
+          />
+        </div>
+
+        {/* Controls */}
+        <div className="flex items-center justify-between">
+          <div className="flex items-center gap-2">
+            <button
+              onClick={() => skipVideo(videoId, -10)}
+              className="p-1 rounded hover:bg-white/20 transition-colors"
+            >
+              <SkipBack size={16} className="text-white" />
+            </button>
+            
+            <button
+              onClick={() => toggleVideoPlayback(videoId)}
+              className="p-2 rounded-full bg-white/20 hover:bg-white/30 transition-colors"
+            >
+              {playingVideos.has(videoId) ? (
+                <Pause size={16} className="text-white" />
+              ) : (
+                <Play size={16} className="text-white ml-0.5" />
+              )}
+            </button>
+            
+            <button
+          </div>
+
+          <div className="flex items-center gap-2">
+            <span className="text-white text-xs font-medium">
+              {formatTime(currentProgress)} / {formatTime(currentDuration)}
+            </span>
+            
+            <button
+              onClick={toggleMute}
+              className="p-1 rounded hover:bg-white/20 transition-colors"
+            >
+              {isMuted ? (
+                <VolumeX size={16} className="text-white" />
+              ) : (
+                <Volume2 size={16} className="text-white" />
+              )}
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  };
+            
+            <button
+          </div>
+
+          <div className="flex items-center gap-2">
+            <span className="text-white text-xs font-medium">
+              {formatTime(currentProgress)} / {formatTime(currentDuration)}
+            </span>
+            
+            <button
+              onClick={toggleMute}
+              className="p-1 rounded hover:bg-white/20 transition-colors"
+            >
+              {isMuted ? (
+                <VolumeX size={16} className="text-white" />
+              ) : (
+                <Volume2 size={16} className="text-white" />
+              )}
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  };
+    const progressPercentage = currentDuration > 0 ? (currentProgress / currentDuration) * 100 : 0;
+
+    if (!postData.selectedMedia?.type?.startsWith('video') || !currentDuration) {
+      return null;
+    }
+
+    return (
+      <div className={`absolute bottom-0 left-0 right-0 p-3 bg-gradient-to-t from-black/80 to-transparent ${isPreview ? 'rounded-b-lg' : 'rounded-b-xl'}`}>
+        {/* Progress Bar */}
+        <div 
+          className="w-full h-1 bg-white/30 rounded-full mb-3 cursor-pointer"
+          onClick={(e) => handleProgressBarClick(videoId, e)}
+        >
+          <div 
+            className="h-full bg-white rounded-full transition-all duration-150"
+            style={{ width: `${progressPercentage}%` }}
+          />
+        </div>
+
+        {/* Controls */}
+        <div className="flex items-center justify-between">
+          <div className="flex items-center gap-2">
+            <button
+              onClick={() => skipVideo(videoId, -10)}
+              className="p-1 rounded hover:bg-white/20 transition-colors"
+            >
+              <SkipBack size={16} className="text-white" />
+            </button>
+            
+            <button
+              onClick={() => toggleVideoPlayback(videoId)}
+              className="p-2 rounded-full bg-white/20 hover:bg-white/30 transition-colors"
+            >
+              {playingVideos.has(videoId) ? (
+                <Pause size={16} className="text-white" />
+              ) : (
+                <Play size={16} className="text-white ml-0.5" />
+              )}
+            </button>
+            
+            <button
+          </div>
+
+          <div className="flex items-center gap-2">
+            <span className="text-white text-xs font-medium">
+              {formatTime(currentProgress)} / {formatTime(currentDuration)}
+            </span>
+            
+            <button
+              onClick={toggleMute}
+              className="p-1 rounded hover:bg-white/20 transition-colors"
+            >
+              {isMuted ? (
+                <VolumeX size={16} className="text-white" />
+              ) : (
+                <Volume2 size={16} className="text-white" />
+              )}
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  };
+
+  // Render platform-specific preview
+  const renderPreview = () => {
+    if (!postData.selectedMedia && !postData.caption) {
+      return (
+        <div className={`p-8 text-center ${isDarkMode ? 'text-gray-400' : 'text-gray-500'}`}>
+          <Eye size={48} className="mx-auto mb-4 opacity-50" />
+          <p>Add media and caption to see preview</p>
+        </div>
+      );
+    }
+
+    if (selectedPlatform === 'instagram') {
+      return (
+        <div className={`${isDarkMode ? 'bg-gray-800' : 'bg-white'} rounded-xl p-4 shadow-lg max-w-sm mx-auto`}>
+          {/* Instagram Header */}
+          <div className="flex items-center gap-3 mb-3">
+            <div className="w-8 h-8 rounded-full bg-gradient-to-tr from-yellow-400 via-red-500 to-purple-600 p-0.5">
+              <div className={`w-full h-full rounded-full ${isDarkMode ? 'bg-gray-800' : 'bg-white'} flex items-center justify-center`}>
+                <Users size={14} className={isDarkMode ? 'text-gray-400' : 'text-gray-600'} />
+              </div>
+            </div>
+            <div>
+              <p className="font-semibold text-sm">your_account</p>
+              {postData.location && (
+                <p className={`text-xs ${isDarkMode ? 'text-gray-400' : 'text-gray-600'}`}>{postData.location}</p>
+              )}
+            </div>
+          </div>
+
+          {/* Instagram Media */}
+          {postData.selectedMedia && (
+            <div className="relative mb-3">
+              {postData.selectedMedia.type?.startsWith('video') ? (
+                <div className="relative">
+                  <video
+                    ref={el => {
+                      if (el) {
+                        videoRefs.current[`preview-${postData.selectedMedia.id}`] = el;
+                        el.muted = isMuted;
+                      }
+                    }}
+                    src={postData.selectedMedia.url}
+                    className="w-full rounded-lg object-cover"
+                    style={{ aspectRatio: getAspectRatio() }}
+                    onLoadedMetadata={(e) => handleVideoLoadedMetadata(`preview-${postData.selectedMedia.id}`, e)}
+                    onTimeUpdate={(e) => handleVideoTimeUpdate(`preview-${postData.selectedMedia.id}`, e)}
+                    onEnded={() => handleVideoEnded(`preview-${postData.selectedMedia.id}`)}
+                    muted={isMuted}
+                  />
+                  
+                  <VideoControls videoId={`preview-${postData.selectedMedia.id}`} isPreview={true} />
+                </div>
+              ) : (
+                <img
+                  src={postData.selectedMedia.url}
+                  alt="Preview"
+                  className="w-full rounded-lg object-cover"
+                  style={{ aspectRatio: getAspectRatio() }}
+                />
+              )}
+            </div>
+          )}
+
+          {/* Instagram Actions */}
+          <div className="flex items-center justify-between mb-3">
+            <div className="flex items-center gap-4">
+              <Heart size={20} className={isDarkMode ? 'text-gray-300' : 'text-gray-800'} />
+              <MessageCircle size={20} className={isDarkMode ? 'text-gray-300' : 'text-gray-800'} />
+              <Send size={20} className={isDarkMode ? 'text-gray-300' : 'text-gray-800'} />
+            </div>
+            <Bookmark size={20} className={isDarkMode ? 'text-gray-300' : 'text-gray-800'} />
+          </div>
+
+          {/* Instagram Caption */}
+          {postData.caption && (
+            <div className="text-sm">
+              <span className="font-semibold">your_account</span>{' '}
+              <span className={isDarkMode ? 'text-gray-300' : 'text-gray-800'}>
+                {postData.caption}
+              </span>
+            </div>
+          )}
+
+          {/* Instagram Tags */}
+          {postData.tags.length > 0 && (
+            <div className="mt-2 text-sm">
+              {postData.tags.map((tag, index) => (
+                <span key={index} className="text-blue-500 mr-1">
+                  #{tag}
+                </span>
+              ))}
+            </div>
+          )}
+        </div>
+      );
+    }
+
+    // Default preview for other platforms
+    return (
+      <div className={`${isDarkMode ? 'bg-gray-800' : 'bg-white'} rounded-xl p-4 shadow-lg max-w-sm mx-auto`}>
+        {postData.selectedMedia && (
+          <div className="relative mb-3">
+            {postData.selectedMedia.type?.startsWith('video') ? (
+              <div className="relative">
+                <video
+                  ref={el => {
+                    if (el) {
+                      videoRefs.current[`preview-${postData.selectedMedia.id}`] = el;
+                      el.muted = isMuted;
+                    }
+                  }}
+                  src={postData.selectedMedia.url}
+                  className="w-full rounded-lg object-cover"
+                  style={{ aspectRatio: getAspectRatio() }}
+                  onLoadedMetadata={(e) => handleVideoLoadedMetadata(`preview-${postData.selectedMedia.id}`, e)}
+                  onTimeUpdate={(e) => handleVideoTimeUpdate(`preview-${postData.selectedMedia.id}`, e)}
+                  onEnded={() => handleVideoEnded(`preview-${postData.selectedMedia.id}`)}
+                  muted={isMuted}
+                />
+                
+                <VideoControls videoId={`preview-${postData.selectedMedia.id}`} isPreview={true} />
+              </div>
+            ) : (
+              <img
+                src={postData.selectedMedia.url}
+                alt="Preview"
+                className="w-full rounded-lg object-cover"
+                style={{ aspectRatio: getAspectRatio() }}
+              />
+            )}
+          </div>
+        )}
+        {postData.caption && (
+          <p className={`text-sm ${isDarkMode ? 'text-gray-300' : 'text-gray-800'}`}>
+            {postData.caption}
+          </p>
+        )}
+      </div>
+    );
+  };
+
+  return (
+    <>
+      {/* CSS Animations */}
+      <style dangerouslySetInnerHTML={{
+        __html: `
+          @keyframes fadeIn {
+            from { opacity: 0; transform: translateY(-10px); }
+            to { opacity: 1; transform: translateY(0); }
+          }
+          .animate-fadeIn {
+            animation: fadeIn 0.2s ease-out;
+          }
+        `
+      }} />
+      
+      {createPortal(
+    <div className="fixed inset-0 bg-black/60 backdrop-blur-sm flex items-center justify-center z-50 p-4">
+      <div className={`${isDarkMode ? 'bg-gray-800 text-white' : 'bg-white text-gray-900'} rounded-2xl shadow-2xl w-full max-w-7xl h-[90vh] flex overflow-hidden relative`}>
+        
+        {/* Header */}
+        <div className={`absolute top-0 left-0 right-0 ${isDarkMode ? 'bg-gray-700/90' : 'bg-white/90'} backdrop-blur-sm border-b ${isDarkMode ? 'border-gray-600' : 'border-gray-200'} p-6 flex items-center justify-between z-10`}>
+          <div className="flex items-center gap-4">
+            <div className={`p-3 rounded-xl ${
+              currentPlatform.color === 'pink' ? 'bg-pink-100 text-pink-600' :
+              currentPlatform.color === 'blue' ? 'bg-blue-100 text-blue-600' :
+              currentPlatform.color === 'red' ? 'bg-red-100 text-red-600' :
+              currentPlatform.color === 'black' ? 'bg-gray-100 text-gray-900' :
+              'bg-gray-100 text-gray-600'
+            }`}>
+              <currentPlatform.icon size={24} />
+            </div>
+            <div>
+              <h2 className="text-2xl font-bold">Create {currentPlatform.name} {currentPostTypeConfig.label}</h2>
+              <p className={`text-sm ${isDarkMode ? 'text-gray-400' : 'text-gray-600'}`}>
+                {currentPostTypeConfig.description}
+              </p>
+            </div>
+          </div>
+          
+          <button
+            onClick={onCancel}
+            className={`p-3 rounded-xl hover:bg-gray-100 ${isDarkMode ? 'hover:bg-gray-700 text-gray-400' : 'text-gray-600'} transition-colors`}
+          >
+            <X size={24} />
+          </button>
+        </div>
+
+        {/* Main Content */}
+        <div className="flex w-full pt-20">
+          
+          {/* Left Side - Form */}
+          <div className="flex-1 p-6 overflow-y-auto">
+            <form onSubmit={handleSubmit} className="space-y-6">
+              
+              {/* Media Selection */}
+              <div className="space-y-4">
+                <label className="block text-lg font-semibold">Media</label>
+                
+                {postData.selectedMedia ? (
+                  <div className="relative group">
+                    {postData.selectedMedia.type?.startsWith('video') ? (
+                      <div className="relative">
+                        <video
+                          ref={el => {
+                            if (el) {
+                              videoRefs.current[postData.selectedMedia.id] = el;
+                              el.muted = isMuted;
+                            }
+                          }}
+                          src={postData.selectedMedia.url}
+                          className={`w-full h-64 object-cover rounded-xl ${isDarkMode ? 'bg-gray-700' : 'bg-gray-100'}`}
+                          style={{ aspectRatio: getAspectRatio() }}
+                          onLoadedMetadata={(e) => handleVideoLoadedMetadata(postData.selectedMedia.id, e)}
+                          onTimeUpdate={(e) => handleVideoTimeUpdate(postData.selectedMedia.id, e)}
+                          onEnded={() => handleVideoEnded(postData.selectedMedia.id)}
+                          muted={isMuted}
+                        />
+                        
+                        <VideoControls videoId={postData.selectedMedia.id} />
+                      </div>
+                    ) : (
+                      <img
+                        src={postData.selectedMedia.url}
+                        alt="Selected media"
+                        className="w-full h-64 object-cover rounded-xl"
+                        style={{ aspectRatio: getAspectRatio() }}
+                      />
+                    )}
+                    
+                    <button
+                      type="button"
+                      onClick={() => setShowMediaLibrary(true)}
+                      className="absolute top-3 right-3 p-2 bg-black/50 hover:bg-black/70 text-white rounded-lg transition-colors opacity-0 group-hover:opacity-100"
+                    >
+                      <Upload size={16} />
+                    </button>
+                  </div>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => setShowMediaLibrary(true)}
+                    className={`w-full h-64 border-2 border-dashed ${isDarkMode ? 'border-gray-600 bg-gray-700/50 hover:bg-gray-700' : 'border-gray-300 bg-gray-50 hover:bg-gray-100'} rounded-xl flex flex-col items-center justify-center gap-4 transition-colors group`}
+                  >
+                    <Upload size={48} className={`${isDarkMode ? 'text-gray-400 group-hover:text-gray-300' : 'text-gray-500 group-hover:text-gray-600'}`} />
+                    <div className="text-center">
+                      <p className="font-semibold">Upload Media</p>
+                      <p className={`text-sm ${isDarkMode ? 'text-gray-400' : 'text-gray-600'}`}>
+                        Click to select photos or videos
+                      </p>
+                    </div>
+                  </button>
+                )}
+              </div>
+
+              {/* Caption */}
+              <div className="space-y-4">
+                <div className="flex items-center justify-between">
+                  <label className="block text-lg font-semibold">Caption</label>
+                  <div className={`text-sm ${isOverLimit ? 'text-red-500' : isNearLimit ? 'text-yellow-500' : isDarkMode ? 'text-gray-400' : 'text-gray-600'}`}>
+                    {characterCount}/{maxCharacters}
+                  </div>
+                </div>
+                
+                <div className="relative">
+                  <textarea
+                    value={postData.caption}
+                    onChange={(e) => setPostData(prev => ({ ...prev, caption: e.target.value }))}
+                    placeholder="Write your caption..."
+                    rows={6}
+                    className={`w-full p-4 border rounded-xl resize-none ${
+                      isDarkMode 
+                        ? 'bg-gray-700 border-gray-600 text-white placeholder-gray-400 focus:border-blue-500' 
+                        : 'bg-white border-gray-300 focus:border-blue-500'
+                    } focus:outline-none focus:ring-2 focus:ring-blue-500/20 transition-colors ${
+                      isOverLimit ? 'border-red-500' : ''
+                    }`}
+                  />
+                  
+                  {/* Character count progress bar */}
+                  <div className={`absolute bottom-2 right-2 w-16 h-1 rounded-full ${isDarkMode ? 'bg-gray-600' : 'bg-gray-200'}`}>
+                    <div 
+                      className={`h-full rounded-full transition-all duration-300 ${
+                        isOverLimit ? 'bg-red-500' : isNearLimit ? 'bg-yellow-500' : 'bg-green-500'
+                      }`}
+                      style={{ width: `${Math.min(100, (characterCount / maxCharacters) * 100)}%` }}
+                    />
+                  </div>
+                </div>
+
+                {/* Enhanced Bottom Toolbar with AI Tools Section */}
+                <div className={`flex items-center justify-between p-3 rounded-xl ${isDarkMode ? 'bg-gray-700/50' : 'bg-gray-50'}`}>
+                  
+                  {/* Left Side - Traditional Tools */}
+                  <div className="flex items-center gap-2">
+                    {/* Emoji Picker */}
+                    <button
+                      ref={emojiButtonRef}
+                      type="button"
+                      onClick={() => setActivePopup(activePopup === 'emoji' ? null : 'emoji')}
+                      className={`p-2 rounded-lg transition-colors ${
+                        activePopup === 'emoji' 
+                          ? 'bg-blue-500 text-white' 
+                          : isDarkMode ? 'hover:bg-gray-600 text-gray-300' : 'hover:bg-gray-200 text-gray-600'
+                      }`}
+                      title="Add emoji"
+                    >
+                      <Smile size={20} />
+                    </button>
+
+                    {/* Hashtag Research */}
+                    <button
+                      ref={hashtagButtonRef}
+                      type="button"
+                      onClick={() => setShowHashtagResearch(true)}
+                      className={`p-2 rounded-lg transition-colors ${
+                        showHashtagResearch 
+                          ? 'bg-blue-500 text-white' 
+                          : isDarkMode ? 'hover:bg-gray-600 text-gray-300' : 'hover:bg-gray-200 text-gray-600'
+                      }`}
+                      title="Hashtag research"
+                    >
+                      <Hash size={20} />
+                    </button>
+
+                    {/* Template Library */}
+                    <button
+                      ref={templateButtonRef}
+                      type="button"
+                      onClick={() => setActivePopup(activePopup === 'template' ? null : 'template')}
+                      className={`p-2 rounded-lg transition-colors ${
+                        activePopup === 'template' 
+                          ? 'bg-blue-500 text-white' 
+                          : isDarkMode ? 'hover:bg-gray-600 text-gray-300' : 'hover:bg-gray-200 text-gray-600'
+                      }`}
+                      title="Caption templates"
+                    >
+                      <Template size={20} />
+                    </button>
+                  </div>
+
+                  {/* Center - AI Tools Section */}
+                  <div className="flex items-center gap-2">
+                    {/* AI Tools Divider */}
+                    <div className={`w-px h-6 ${isDarkMode ? 'bg-gray-600' : 'bg-gray-300'}`}></div>
+                    
+                    {/* AI Tools Label */}
+                    <div className={`flex items-center gap-2 px-3 py-1 rounded-lg ${isDarkMode ? 'bg-purple-900/30 text-purple-400' : 'bg-purple-50 text-purple-600'}`}>
+                      <Sparkles size={16} />
+                      <span className="text-sm font-medium">AI TOOLS</span>
+                    </div>
+
+                    {/* AI Caption Generator */}
+                    <button
+                      type="button"
+                      onClick={() => setActiveAiTool(activeAiTool === 'caption' ? null : 'caption')}
+                      className={`p-2 rounded-lg transition-colors relative group ${
+                        activeAiTool === 'caption' 
+                          ? 'bg-purple-500 text-white' 
+                          : isDarkMode ? 'hover:bg-purple-900/50 text-purple-400 hover:text-purple-300' : 'hover:bg-purple-100 text-purple-600 hover:text-purple-700'
+                      }`}
+                      title="AI Caption Generator - Create engaging captions from your image"
+                    >
+                      <Brain size={20} />
+                      
+                      {/* Tooltip */}
+                      <div className="absolute bottom-full left-1/2 transform -translate-x-1/2 mb-2 px-2 py-1 bg-black text-white text-xs rounded opacity-0 group-hover:opacity-100 transition-opacity whitespace-nowrap z-50">
+                        Caption AI
+                      </div>
+                    </button>
+
+                    {/* AI Hashtag Suggestions */}
+                    <button
+                      type="button"
+                      onClick={() => setActiveAiTool(activeAiTool === 'hashtags' ? null : 'hashtags')}
+                      className={`p-2 rounded-lg transition-colors relative group ${
+                        activeAiTool === 'hashtags' 
+                          ? 'bg-purple-500 text-white' 
+                          : isDarkMode ? 'hover:bg-purple-900/50 text-purple-400 hover:text-purple-300' : 'hover:bg-purple-100 text-purple-600 hover:text-purple-700'
+                      }`}
+                      title="AI Hashtag Research - Smart hashtag suggestions from your image"
+                    >
+                      <Hash size={20} />
+                      
+                      {/* AI Indicator */}
+                      <div className="absolute -top-1 -right-1 w-3 h-3 bg-purple-500 rounded-full flex items-center justify-center">
+                        <Sparkles size={8} className="text-white" />
+                      </div>
+                      
+                      {/* Tooltip */}
+                      <div className="absolute bottom-full left-1/2 transform -translate-x-1/2 mb-2 px-2 py-1 bg-black text-white text-xs rounded opacity-0 group-hover:opacity-100 transition-opacity whitespace-nowrap z-50">
+                        Hashtag AI
+                      </div>
+                    </button>
+
+                    {/* AI Performance Predictor */}
+                    <button
+                      type="button"
+                      onClick={() => setActiveAiTool(activeAiTool === 'predict' ? null : 'predict')}
+                      className={`p-2 rounded-lg transition-colors relative group ${
+                        activeAiTool === 'predict' 
+                          ? 'bg-purple-500 text-white' 
+                          : isDarkMode ? 'hover:bg-purple-900/50 text-purple-400 hover:text-purple-300' : 'hover:bg-purple-100 text-purple-600 hover:text-purple-700'
+                      }`}
+                      title="AI Performance Predictor - Predict engagement and optimal posting time"
+                    >
+                      <TrendingUp size={20} />
+                      
+                      {/* Tooltip */}
+                      <div className="absolute bottom-full left-1/2 transform -translate-x-1/2 mb-2 px-2 py-1 bg-black text-white text-xs rounded opacity-0 group-hover:opacity-100 transition-opacity whitespace-nowrap z-50">
+                        Predict AI
+                      </div>
+                    </button>
+
+                    {/* AI Content Optimizer */}
+                    <button
+                      type="button"
+                      onClick={() => setActiveAiTool(activeAiTool === 'optimize' ? null : 'optimize')}
+                      className={`p-2 rounded-lg transition-colors relative group ${
+                        activeAiTool === 'optimize' 
+                          ? 'bg-purple-500 text-white' 
+                          : isDarkMode ? 'hover:bg-purple-900/50 text-purple-400 hover:text-purple-300' : 'hover:bg-purple-100 text-purple-600 hover:text-purple-700'
+                      }`}
+                      title="AI Content Optimizer - Optimize your post for maximum engagement"
+                    >
+                      <Target size={20} />
+                      
+                      {/* Tooltip */}
+                      <div className="absolute bottom-full left-1/2 transform -translate-x-1/2 mb-2 px-2 py-1 bg-black text-white text-xs rounded opacity-0 group-hover:opacity-100 transition-opacity whitespace-nowrap z-50">
+                        Optimize AI
+                      </div>
+                    </button>
+
+                    {/* AI Tools Divider */}
+                    <div className={`w-px h-6 ${isDarkMode ? 'bg-gray-600' : 'bg-gray-300'}`}></div>
+                  </div>
+
+                  {/* Right Side - Save Draft */}
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      className={`p-2 rounded-lg transition-colors ${isDarkMode ? 'hover:bg-gray-600 text-gray-300' : 'hover:bg-gray-200 text-gray-600'}`}
+                      title="Save draft"
+                    >
+                      <Save size={20} />
+                    </button>
+                  </div>
+                </div>
+
+                {/* AI Tools Expanded Panel */}
+                {activeAiTool && (
+                  <div className={`mt-4 p-4 rounded-xl border ${isDarkMode ? 'bg-purple-900/20 border-purple-500/30' : 'bg-purple-50 border-purple-200'} animate-fadeIn`}>
+                    <div className="flex items-center justify-between mb-3">
+                      <div className="flex items-center gap-2">
+                        <Sparkles size={16} className="text-purple-500" />
+                        <h4 className="font-semibold text-purple-600">
+                          {activeAiTool === 'caption' && 'AI Caption Generator'}
+                          {activeAiTool === 'hashtags' && 'AI Hashtag Research'}
+                          {activeAiTool === 'predict' && 'AI Performance Predictor'}
+                          {activeAiTool === 'optimize' && 'AI Content Optimizer'}
+                        </h4>
+                      </div>
+                      <button
+                        onClick={() => setActiveAiTool(null)}
+                        className="text-gray-400 hover:text-gray-600 transition-colors"
+                      >
+                        <X size={16} />
+                      </button>
+                    </div>
+
+                    {/* AI Tool Content */}
+                    {activeAiTool === 'caption' && (
+                      <div className="space-y-4">
+                        {/* Instructions */}
+                        <div className={`p-3 rounded-lg ${isDarkMode ? 'bg-blue-900/20 border border-blue-500/30' : 'bg-blue-50 border border-blue-200'}`}>
+                          <h6 className="font-medium text-blue-600 mb-2 flex items-center gap-2">
+                            <Brain size={14} />
+                            How AI Caption Generator Works
+                          </h6>
+                          <ul className={`text-xs space-y-1 ${isDarkMode ? 'text-blue-300' : 'text-blue-700'}`}>
+                            <li className="flex items-start gap-2">
+                              <span className="text-blue-500 mt-0.5">1.</span>
+                              <span>Upload an image first (required for AI analysis)</span>
+                            </li>
+                            <li className="flex items-start gap-2">
+                              <span className="text-blue-500 mt-0.5">2.</span>
+                              <span>Choose your preferred caption style below</span>
+                            </li>
+                            <li className="flex items-start gap-2">
+                              <span className="text-blue-500 mt-0.5">3.</span>
+                              <span>Click "Generate AI Captions" to analyze your image</span>
+                            </li>
+                            <li className="flex items-start gap-2">
+                              <span className="text-blue-500 mt-0.5">4.</span>
+                              <span>Review generated options and click "Use This" to insert</span>
+                            </li>
+                          </ul>
+                        </div>
+                        
+                        <p className={`text-sm ${isDarkMode ? 'text-gray-300' : 'text-gray-600'}`}>
+                          AI analyzes your image content, colors, mood, and setting to create personalized captions that match what's actually in your photo.
+                        </p>
+                        
+                        {/* Caption Style Selector */}
+                        <div className="space-y-2">
+                          <label className="text-sm font-medium text-purple-600">Caption Style:</label>
+                          <select
+                            value={captionStyle}
+                            onChange={(e) => setCaptionStyle(e.target.value)}
+                            className={`w-full p-2 rounded-lg border ${isDarkMode ? 'bg-gray-700 border-gray-600 text-white' : 'bg-white border-gray-300'} text-sm`}
+                          >
+                            {AICaptionService.getAvailableStyles().map(style => (
+                              <option key={style.id} value={style.id}>
+                                {style.label} - {style.description}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+
+                        {/* Generate Button */}
+                        <button 
+                          onClick={handleGenerateAICaptions}
+                          disabled={aiCaptionLoading || !postData.selectedMedia}
+                          className={`w-full py-2 px-4 rounded-lg transition-colors font-medium flex items-center justify-center gap-2 ${
+                            !postData.selectedMedia 
+                              ? 'bg-gray-400 text-gray-600 cursor-not-allowed' 
+                              : 'bg-purple-500 hover:bg-purple-600 text-white'
+                          }`}
+                        >
+                          {!postData.selectedMedia ? (
+                            <>
+                              <Image size={16} />
+                              Upload Image First
+                            </>
+                          ) : aiCaptionLoading ? (
+                            <>
+                              <Loader size={16} className="animate-spin" />
+                              Analyzing Image...
+                            </>
+                          ) : (
+                            <>
+                              <Brain size={16} />
+                              Generate AI Captions
+                            </>
+                          )}
+                        </button>
+
+                        {/* Generated Captions */}
+                        {aiCaptions.length > 0 && (
+                          <div className="space-y-3 max-h-60 overflow-y-auto">
+                            <h5 className="font-medium text-purple-600 flex items-center gap-2">
+                              <Sparkles size={14} />
+                              Generated Captions
+                            </h5>
+                            {aiCaptions.map((caption, index) => (
+                              <div 
+                                key={caption.id || index}
+                                className={`p-3 rounded-lg border ${isDarkMode ? 'bg-gray-800 border-gray-600' : 'bg-white border-gray-200'} space-y-2`}
+                              >
+                                <p className={`text-sm ${isDarkMode ? 'text-gray-300' : 'text-gray-700'}`}>
+                                  {caption.caption}
+                                </p>
+                                <div className="flex items-center justify-between">
+                                  <div className="flex items-center gap-2">
+                                    <span className={`text-xs px-2 py-1 rounded ${isDarkMode ? 'bg-purple-900/50 text-purple-300' : 'bg-purple-100 text-purple-600'}`}>
+                                      {caption.tone}
+                                    </span>
+                                    <span className={`text-xs ${isDarkMode ? 'text-gray-400' : 'text-gray-500'}`}>
+                                      {caption.confidence}% confidence
+                                    </span>
+                                  </div>
+                                  <button
+                                    onClick={() => handleUseAICaption(caption)}
+                                    className="px-3 py-1 bg-purple-500 hover:bg-purple-600 text-white text-xs rounded transition-colors flex items-center gap-1"
+                                  >
+                                    <Check size={12} />
+                                    Use This
+                                  </button>
+                                </div>
+                              </div>
+                            ))}
+                            
+                            {/* Regenerate Button */}
+                            <button 
+                              onClick={handleGenerateAICaptions}
+                              disabled={aiCaptionLoading}
+                              className="w-full py-2 px-4 border border-purple-500 text-purple-500 hover:bg-purple-50 disabled:bg-gray-100 rounded-lg transition-colors font-medium flex items-center justify-center gap-2 text-sm"
+                            >
+                              <RefreshCw size={14} />
+                              Generate New Options
+                            </button>
+                          </div>
+                        )}
+                      </div>
+                    )}
+
+                    {activeAiTool === 'hashtags' && (
+                      <div className="space-y-3">
+                        <p className={`text-sm ${isDarkMode ? 'text-gray-300' : 'text-gray-600'}`}>
+                          Get smart hashtag suggestions based on your image content and platform trends.
+                        </p>
+                        <button 
+                          onClick={() => setShowHashtagResearch(true)}
+                          className="w-full py-2 px-4 bg-purple-500 hover:bg-purple-600 text-white rounded-lg transition-colors font-medium"
+                        >
+                          Open AI Hashtag Research
+                        </button>
+                      </div>
+                    )}
+
+                    {activeAiTool === 'predict' && (
+                      <div className="space-y-4">
+                        {/* Instructions */}
+                        <div className={`p-3 rounded-lg ${isDarkMode ? 'bg-blue-900/20 border border-blue-500/30' : 'bg-blue-50 border border-blue-200'}`}>
+                          <h6 className="font-medium text-blue-600 mb-2 flex items-center gap-2">
+                            <TrendingUp size={14} />
+                            How AI Performance Predictor Works
+                          </h6>
+                          <ul className={`text-xs space-y-1 ${isDarkMode ? 'text-blue-300' : 'text-blue-700'}`}>
+                            <li className="flex items-start gap-2">
+                              <span className="text-blue-500 mt-0.5">1.</span>
+                              <span>Upload an image and write a caption (10+ characters required)</span>
+                            </li>
+                            <li className="flex items-start gap-2">
+                              <span className="text-blue-500 mt-0.5">2.</span>
+                              <span>AI analyzes image quality, composition, colors, and content</span>
+                            </li>
+                            <li className="flex items-start gap-2">
+                              <span className="text-blue-500 mt-0.5">3.</span>
+                              <span>Evaluates caption engagement, readability, and emotional impact</span>
+                            </li>
+                            <li className="flex items-start gap-2">
+                              <span className="text-blue-500 mt-0.5">4.</span>
+                              <span>Predicts reach, engagement rate, and optimal posting time</span>
+                            </li>
+                            <li className="flex items-start gap-2">
+                              <span className="text-blue-500 mt-0.5">5.</span>
+                              <span>Provides improvement tips for both image and caption</span>
+                            </li>
+                          </ul>
+                        </div>
+                        
+                        <p className={`text-sm ${isDarkMode ? 'text-gray-300' : 'text-gray-600'}`}>
+                          Get comprehensive AI analysis of both your image and caption. Our advanced AI evaluates visual appeal, caption engagement, and predicts performance before you post.
+                        </p>
+                        
+                        {/* Follower Count Input */}
+                        <div className="space-y-2">
+                          <label className="text-sm font-medium text-purple-600">Your Follower Count:</label>
+                          <input
+                            type="number"
+                            value={followerCount}
+                            onChange={(e) => setFollowerCount(parseInt(e.target.value) || 1000)}
+                            placeholder="Enter follower count"
+                            className={`w-full p-2 rounded-lg border ${isDarkMode ? 'bg-gray-700 border-gray-600 text-white' : 'bg-white border-gray-300'} text-sm`}
+                            min="1"
+                            max="10000000"
+                          />
+                        </div>
+
+                        {/* Predict Button with Enhanced Validation */}
+                        <button 
+                          onClick={handleGenerateAIPerformancePrediction}
+                          disabled={aiPredictionLoading || !postData.selectedMedia || !postData.caption || postData.caption.trim().length < 10}
+                          className={`w-full py-2 px-4 rounded-lg transition-colors font-medium flex items-center justify-center gap-2 ${
+                            !postData.selectedMedia 
+                              ? 'bg-gray-400 text-gray-600 cursor-not-allowed' 
+                              : !postData.caption || postData.caption.trim().length < 10
+                              ? 'bg-orange-400 text-white cursor-not-allowed'
+                              : 'bg-purple-500 hover:bg-purple-600 text-white'
+                          }`}
+                        >
+                          {!postData.selectedMedia ? (
+                            <>
+                              <Image size={16} />
+                              Upload Image First
+                            </>
+                          ) : !postData.caption || postData.caption.trim().length < 10 ? (
+                            <>
+                              <FileText size={16} />
+                              Write Caption First (10+ chars)
+                            </>
+                          ) : aiPredictionLoading ? (
+                            <>
+                              <Loader size={16} className="animate-spin" />
+                              Analyzing Image & Caption...
+                            </>
+                          ) : (
+                            <>
+                              <TrendingUp size={16} />
+                              Predict Performance
+                            </>
+                          )}
+                        </button>
+
+                        {/* Performance Prediction Results */}
+                        {aiPrediction && (
+                          <div className="space-y-4 max-h-96 overflow-y-auto">
+                            <h5 className="font-medium text-purple-600 flex items-center gap-2">
+                              <Target size={14} />
+                              Performance Prediction
+                            </h5>
+                            
+                            {/* Main Prediction Stats */}
+                            <div className={`p-4 rounded-lg border ${isDarkMode ? 'bg-gray-800 border-gray-600' : 'bg-white border-gray-200'}`}>
+                              <div className="grid grid-cols-2 gap-4 mb-4">
+                                <div className="text-center">
+                                  <div className={`text-2xl font-bold ${AIPerformanceService.getScoreColor(aiPrediction.performance_prediction?.performance_score || 0)}`}>
+                                    {aiPrediction.performance_prediction?.performance_score || 0}/100 {AIPerformanceService.getScoreEmoji(aiPrediction.performance_prediction?.performance_score || 0)}
+                                  </div>
+                                  <div className={`text-xs ${isDarkMode ? 'text-gray-400' : 'text-gray-500'}`}>Performance Score</div>
+                                </div>
+                                <div className="text-center">
+                                  <div className="text-lg font-semibold text-blue-500">
+                                    {aiPrediction.performance_prediction?.confidence_level || 0}%
+                                  </div>
+                                  <div className={`text-xs ${isDarkMode ? 'text-gray-400' : 'text-gray-500'}`}>Confidence</div>
+                                </div>
+                              </div>
+                              
+                              <div className="grid grid-cols-2 gap-4">
+                                <div>
+                                  <div className="text-sm font-medium text-green-600">📊 Estimated Reach</div>
+                                  <div className={`text-lg font-bold ${isDarkMode ? 'text-gray-200' : 'text-gray-800'}`}>
+                                    {aiPrediction.performance_prediction?.estimated_reach?.display || 'N/A'}
+                                  </div>
+                                </div>
+                                <div>
+                                  <div className="text-sm font-medium text-purple-600">💝 Engagement Rate</div>
+                                  <div className={`text-lg font-bold ${isDarkMode ? 'text-gray-200' : 'text-gray-800'}`}>
+                                    {aiPrediction.performance_prediction?.engagement_rate?.display || 'N/A'}
+                                  </div>
+                                </div>
+                              </div>
+                            </div>
+
+                            {/* Caption Analysis */}
+                            {aiPrediction.caption_analysis && (
+                              <div className={`p-3 rounded-lg ${isDarkMode ? 'bg-blue-900/20 border border-blue-500/30' : 'bg-blue-50 border border-blue-200'}`}>
+                                <h6 className="font-medium text-blue-600 mb-2 flex items-center gap-2">
+                                  <FileText size={14} />
+                                  Caption Analysis
+                                </h6>
+                                <div className="grid grid-cols-3 gap-2 text-xs">
+                                  <div className="text-center">
+                                    <div className={`text-lg font-bold ${AIPerformanceService.getScoreColor(aiPrediction.caption_analysis.engagement_score || 0)}`}>
+                                      {aiPrediction.caption_analysis.engagement_score || 0}
+                                    </div>
+                                    <div className={isDarkMode ? 'text-gray-400' : 'text-gray-500'}>Engagement</div>
+                                  </div>
+                                  <div className="text-center">
+                                    <div className={`text-lg font-bold ${AIPerformanceService.getScoreColor(aiPrediction.caption_analysis.readability || 0)}`}>
+                                      {aiPrediction.caption_analysis.readability || 0}
+                                    </div>
+                                    <div className={isDarkMode ? 'text-gray-400' : 'text-gray-500'}>Readability</div>
+                                  </div>
+                                  <div className="text-center">
+                                    <div className={`text-lg font-bold ${AIPerformanceService.getScoreColor(aiPrediction.caption_analysis.call_to_action || 0)}`}>
+                                      {aiPrediction.caption_analysis.call_to_action || 0}
+                                    </div>
+                                    <div className={isDarkMode ? 'text-gray-400' : 'text-gray-500'}>Call-to-Action</div>
+                                  </div>
+                                </div>
+                                <div className="mt-2 grid grid-cols-3 gap-2 text-xs">
+                                  <div className="text-center">
+                                    <div className={`text-sm font-semibold ${AIPerformanceService.getScoreColor(aiPrediction.caption_analysis.emotional_impact || 0)}`}>
+                                      {aiPrediction.caption_analysis.emotional_impact || 0}
+                                    </div>
+                                    <div className={isDarkMode ? 'text-gray-400' : 'text-gray-500'}>Emotion</div>
+                                  </div>
+                                  <div className="text-center">
+                                    <div className={`text-sm font-semibold ${AIPerformanceService.getScoreColor(aiPrediction.caption_analysis.length_optimization || 0)}`}>
+                                      {aiPrediction.caption_analysis.length_optimization || 0}
+                                    </div>
+                                    <div className={isDarkMode ? 'text-gray-400' : 'text-gray-500'}>Length</div>
+                                  </div>
+                                  <div className="text-center">
+                                    <div className={`text-sm font-semibold ${AIPerformanceService.getScoreColor(aiPrediction.caption_analysis.hook_effectiveness || 0)}`}>
+                                      {aiPrediction.caption_analysis.hook_effectiveness || 0}
+                                    </div>
+                                    <div className={isDarkMode ? 'text-gray-400' : 'text-gray-500'}>Hook</div>
+                                  </div>
+                                </div>
+                              </div>
+                            )}
+
+                            {/* Content Strengths */}
+                            {aiPrediction.content_strengths && aiPrediction.content_strengths.length > 0 && (
+                              <div className={`p-3 rounded-lg ${isDarkMode ? 'bg-green-900/20 border border-green-500/30' : 'bg-green-50 border border-green-200'}`}>
+                                <h6 className="font-medium text-green-600 mb-2 flex items-center gap-2">
+                                  <Check size={14} />
+                                  Content Strengths
+                                </h6>
+                                <div className="space-y-1">
+                                  {aiPrediction.content_strengths.map((strength, index) => (
+                                    <div key={index} className={`text-xs ${isDarkMode ? 'text-green-300' : 'text-green-700'} flex items-center gap-2`}>
+                                      <div className="w-1 h-1 bg-green-500 rounded-full"></div>
+                                      {strength}
+                                    </div>
+                                  ))}
+                                </div>
+                              </div>
+                            )}
+
+                            {/* Optimal Timing */}
+                            {aiPrediction.optimal_timing && (
+                              <div className={`p-3 rounded-lg ${isDarkMode ? 'bg-green-900/20 border border-green-500/30' : 'bg-green-50 border border-green-200'}`}>
+                                <h6 className="font-medium text-green-600 mb-2 flex items-center gap-2">
+                                  <Clock size={14} />
+                                  Optimal Timing
+                                </h6>
+                                <div className="grid grid-cols-2 gap-3 text-sm">
+                                  <div>
+                                    <span className={`font-medium ${isDarkMode ? 'text-green-300' : 'text-green-700'}`}>Best Time:</span>
+                                    <div className={isDarkMode ? 'text-gray-300' : 'text-gray-700'}>{aiPrediction.optimal_timing.best_time}</div>
+                                  </div>
+                                  <div>
+                                    <span className={`font-medium ${isDarkMode ? 'text-green-300' : 'text-green-700'}`}>Best Day:</span>
+                                    <div className={isDarkMode ? 'text-gray-300' : 'text-gray-700'}>{aiPrediction.optimal_timing.best_day}</div>
+                                  </div>
+                                </div>
+                                <div className={`text-xs mt-2 ${isDarkMode ? 'text-green-300' : 'text-green-600'}`}>
+                                  ⚡ Potential boost: {aiPrediction.optimal_timing.timing_boost}
+                                </div>
+                              </div>
+                            )}
+
+                            {/* Improvement Suggestions */}
+                            {aiPrediction.improvement_suggestions && aiPrediction.improvement_suggestions.length > 0 && (
+                              <div className="space-y-2">
+                                <h6 className="font-medium text-yellow-600 flex items-center gap-2">
+                                  <Target size={14} />
+                                  Improvement Suggestions
+                                </h6>
+                                {aiPrediction.improvement_suggestions.map((suggestion, index) => (
+                                  <div key={index} className={`p-3 rounded-lg ${isDarkMode ? 'bg-yellow-900/20 border border-yellow-500/30' : 'bg-yellow-50 border border-yellow-200'}`}>
+                                    <div className="flex items-center justify-between mb-1">
+                                      <span className={`text-xs font-medium px-2 py-1 rounded ${AIPerformanceService.getPriorityColor(suggestion.priority)} bg-opacity-20`}>
+                                        {suggestion.priority} priority
+                                      </span>
+                                      <span className="text-sm font-bold text-green-600">
+                                        {suggestion.impact}
+                                      </span>
+                                    </div>
+                                    <p className={`text-sm ${isDarkMode ? 'text-gray-300' : 'text-gray-700'}`}>
+                                      {suggestion.suggestion}
+                                    </p>
+                                  </div>
+                                ))}
+                              </div>
+                            )}
+
+                            {/* Risk Factors */}
+                            {aiPrediction.risk_factors && aiPrediction.risk_factors.length > 0 && (
+                              <div className="space-y-2">
+                                <h6 className="font-medium text-red-600 flex items-center gap-2">
+                                  <X size={14} />
+                                  Risk Factors
+                                </h6>
+                                {aiPrediction.risk_factors.map((risk, index) => (
+                                  <div key={index} className={`p-3 rounded-lg ${isDarkMode ? 'bg-red-900/20 border border-red-500/30' : 'bg-red-50 border border-red-200'}`}>
+                                    <div className="flex justify-between items-start mb-1">
+                                      <span className={`text-sm font-medium ${isDarkMode ? 'text-red-300' : 'text-red-700'}`}>
+                                        {risk.factor}
+                                      </span>
+                                      <span className="text-sm font-bold text-red-500">
+                                        {risk.impact}
+                                      </span>
+                                    </div>
+                                    <p className={`text-xs ${isDarkMode ? 'text-gray-400' : 'text-gray-600'}`}>
+                                      Solution: {risk.solution}
+                                    </p>
+                                  </div>
+                                ))}
+                              </div>
+                            )}
+                            
+                            {/* Re-analyze Button */}
+                            <button 
+                              onClick={handleGenerateAIPerformancePrediction}
+                              disabled={aiPredictionLoading}
+                              className="w-full py-2 px-4 border border-purple-500 text-purple-500 hover:bg-purple-50 disabled:bg-gray-100 rounded-lg transition-colors font-medium flex items-center justify-center gap-2 text-sm"
+                            >
+                              <RefreshCw size={14} />
+                              Re-analyze Performance
+                            </button>
+                          </div>
+                        )}
+                      </div>
+                    )}
+
+                    {activeAiTool === 'optimize' && (
+                      <div className="space-y-4">
+                        {/* Instructions */}
+                        <div className={`p-3 rounded-lg ${isDarkMode ? 'bg-gradient-to-r from-purple-900/40 to-pink-900/40 border border-purple-500/30' : 'bg-gradient-to-r from-purple-50 to-pink-50 border border-purple-200'}`}>
+                          <h6 className="font-medium text-purple-600 mb-2 flex items-center gap-2">
+                            <Target size={14} />
+                            AI Content Optimizer - Complete Post Enhancement
+                          </h6>
+                          <ul className={`text-xs space-y-1 ${isDarkMode ? 'text-purple-300' : 'text-purple-700'}`}>
+                            <li className="flex items-start gap-2">
+                              <span className="text-purple-500 mt-0.5">1.</span>
+                              <span>Upload an image and write a caption (5+ characters required)</span>
+                            </li>
+                            <li className="flex items-start gap-2">
+                              <span className="text-purple-500 mt-0.5">2.</span>
+                              <span>AI analyzes your entire post: image, caption, hashtags, timing</span>
+                            </li>
+                            <li className="flex items-start gap-2">
+                              <span className="text-purple-500 mt-0.5">3.</span>
+                              <span>Generates optimized version with performance improvements</span>
+                            </li>
+                            <li className="flex items-start gap-2">
+                              <span className="text-purple-500 mt-0.5">4.</span>
+                              <span>Shows before/after comparison with measurable gains</span>
+                            </li>
+                            <li className="flex items-start gap-2">
+                              <span className="text-purple-500 mt-0.5">5.</span>
+                              <span>Apply optimizations with one click to update your post</span>
+                            </li>
+                          </ul>
+                        </div>
+                        
+                        <p className={`text-sm ${isDarkMode ? 'text-gray-300' : 'text-gray-600'}`}>
+                          ✨ Get complete post optimization with AI-powered improvements to caption, hashtags, and timing. 
+                          Our advanced AI analyzes your content and provides professional-level enhancements for maximum engagement.
+                        </p>
+                        
+                        {/* Follower Count Input */}
+                        <div className="space-y-2">
+                          <label className="text-sm font-medium text-purple-600">Your Follower Count:</label>
+                          <input
+                            type="number"
+                            value={followerCount}
+                            onChange={(e) => setFollowerCount(parseInt(e.target.value) || 1000)}
+                            placeholder="Enter follower count"
+                            className={`w-full p-2 rounded-lg border ${isDarkMode ? 'bg-gray-700 border-gray-600 text-white' : 'bg-white border-gray-300'} text-sm`}
+                            min="1"
+                            max="10000000"
+                          />
+                        </div>
+
+                        {/* Optimize Button with Enhanced Validation */}
+                        <button 
+                          onClick={handleGenerateAIOptimization}
+                          disabled={aiOptimizationLoading || !postData.selectedMedia || !postData.caption || postData.caption.trim().length < 5}
+                          className={`w-full py-3 px-4 rounded-lg transition-colors font-medium flex items-center justify-center gap-2 ${
+                            !postData.selectedMedia 
+                              ? 'bg-gray-400 text-gray-600 cursor-not-allowed' 
+                              : !postData.caption || postData.caption.trim().length < 5
+                              ? 'bg-orange-400 text-white cursor-not-allowed'
+                              : 'bg-gradient-to-r from-purple-500 to-pink-500 hover:from-purple-600 hover:to-pink-600 text-white'
+                          }`}
+                        >
+                          {!postData.selectedMedia ? (
+                            <>
+                              <Image size={20} />
+                              Upload Image First
+                            </>
+                          ) : !postData.caption || postData.caption.trim().length < 5 ? (
+                            <>
+                              <FileText size={20} />
+                              Write Caption First (5+ chars)
+                            </>
+                          ) : aiOptimizationLoading ? (
+                            <>
+                              <Loader size={20} className="animate-spin" />
+                              Optimizing Content...
+                            </>
+                          ) : (
+                            <>
+                              <Target size={20} />
+                              🎯 Optimize My Content
+                            </>
+                          )}
+                        </button>
+
+                        {/* Optimization Results */}
+                        {aiOptimization && (
+                          <div className="space-y-4 max-h-96 overflow-y-auto">
+                            <h5 className="font-medium text-purple-600 flex items-center gap-2">
+                              <Sparkles size={14} />
+                              Content Optimization Results
+                            </h5>
+                            
+                            {(() => {
+                              const formatted = AIOptimizerService.formatOptimizationForDisplay(aiOptimization);
+                              if (!formatted) return null;
+                              
+                              return (
+                                <>
+                                  {/* Before/After Comparison */}
+                                  <div className={`p-4 rounded-lg border ${isDarkMode ? 'bg-gray-800 border-gray-600' : 'bg-white border-gray-200'}`}>
+                                    <h6 className="font-medium mb-3 flex items-center gap-2">
+                                      <TrendingUp size={14} className="text-green-500" />
+                                      Performance Improvement
+                                    </h6>
+                                    <div className="flex items-center justify-between">
+                                      <div className="text-center">
+                                        <div className="text-2xl font-bold text-gray-500">{formatted.beforeScore}</div>
+                                        <div className="text-sm text-gray-500">Original</div>
+                                      </div>
+                                      <div className="flex items-center gap-2 px-4">
+                                        <div className="text-2xl">→</div>
+                                        <div className={`px-3 py-1 rounded-full text-sm font-medium ${
+                                          formatted.improvement >= 15 ? 'bg-green-100 text-green-700' :
+                                          formatted.improvement >= 10 ? 'bg-blue-100 text-blue-700' :
+                                          'bg-orange-100 text-orange-700'
+                                        }`}>
+                                          {formatted.improvementPercent}
+                                        </div>
+                                      </div>
+                                      <div className="text-center">
+                                        <div className={`text-2xl font-bold ${AIOptimizerService.getScoreColor(formatted.afterScore)}`}>
+                                          {formatted.afterScore}
+                                        </div>
+                                        <div className="text-sm text-green-600">Optimized</div>
+                                      </div>
+                                    </div>
+                                  </div>
+
+                                  {/* Key Improvements */}
+                                  <div>
+                                    <h6 className="font-medium mb-2 text-green-600 flex items-center gap-2">
+                                      <Check size={14} />
+                                      Key Improvements:
+                                    </h6>
+                                    <div className="space-y-2">
+                                      {formatted.keyChanges.map((change, index) => (
+                                        <div key={index} className={`p-2 rounded text-sm ${isDarkMode ? 'bg-green-900/20 border border-green-500/30' : 'bg-green-50 border border-green-200'}`}>
+                                          <div className="flex items-start gap-2">
+                                            <Check size={16} className="text-green-500 mt-0.5 flex-shrink-0" />
+                                            <span>{change}</span>
+                                          </div>
+                                        </div>
+                                      ))}
+                                    </div>
+                                  </div>
+
+                                  {/* Impact Areas */}
+                                  {formatted.impactAreas.length > 0 && (
+                                    <div>
+                                      <h6 className="font-medium mb-2 text-blue-600 flex items-center gap-2">
+                                        <TrendingUp size={14} />
+                                        Expected Impact:
+                                      </h6>
+                                      <div className="grid grid-cols-3 gap-2">
+                                        {formatted.impactAreas.map((impact, index) => (
+                                          <div key={index} className={`p-2 text-center rounded ${isDarkMode ? 'bg-blue-900/20 border border-blue-500/30' : 'bg-blue-50 border border-blue-200'}`}>
+                                            <div className="text-sm font-medium text-blue-600">{impact.improvement}</div>
+                                            <div className="text-xs text-blue-500">{impact.area}</div>
+                                          </div>
+                                        ))}
+                                      </div>
+                                    </div>
+                                  )}
+
+                                  {/* Optimized Content Preview */}
+                                  <div className={`p-4 rounded-lg border ${isDarkMode ? 'bg-gray-700/50 border-gray-600' : 'bg-gray-50 border-gray-200'}`}>
+                                    <h6 className="font-medium mb-3 text-purple-600 flex items-center gap-2">
+                                      <Sparkles size={14} />
+                                      Optimized Content:
+                                    </h6>
+                                    
+                                    {/* Optimized Caption */}
+                                    <div className="mb-3">
+                                      <h6 className="text-sm font-medium mb-1">Caption:</h6>
+                                      <div className={`p-3 rounded border ${isDarkMode ? 'bg-gray-600 border-gray-500' : 'bg-white border-gray-200'}`}>
+                                        <p className="text-sm">{formatted.optimizedCaption}</p>
+                                      </div>
+                                    </div>
+
+                                    {/* Optimized Hashtags */}
+                                    {formatted.optimizedHashtags.length > 0 && (
+                                      <div className="mb-3">
+                                        <h6 className="text-sm font-medium mb-1">Hashtags:</h6>
+                                        <div className="flex flex-wrap gap-1">
+                                          {formatted.optimizedHashtags.map((hashtag, index) => (
+                                            <span key={index} className="px-2 py-1 bg-blue-100 text-blue-700 text-xs rounded">
+                                              {hashtag}
+                                            </span>
+                                          ))}
+                                        </div>
+                                      </div>
+                                    )}
+
+                                    {/* Optimal Timing */}
+                                    <div>
+                                      <h6 className="text-sm font-medium mb-1">Optimal Timing:</h6>
+                                      <p className="text-sm text-blue-600">
+                                        {formatted.optimalDay} at {formatted.optimalTime}
+                                      </p>
+                                    </div>
+                                  </div>
+
+                                  {/* Apply Optimization Button */}
+                                  <button
+                                    onClick={handleApplyOptimization}
+                                    className="w-full py-3 px-4 bg-green-500 hover:bg-green-600 text-white rounded-lg font-medium transition-colors flex items-center justify-center gap-2"
+                                  >
+                                    <Check size={20} />
+                                    Apply Optimization
+                                  </button>
+                                  
+                                  {/* Re-optimize Button */}
+                                  <button 
+                                    onClick={handleGenerateAIOptimization}
+                                    disabled={aiOptimizationLoading}
+                                    className="w-full py-2 px-4 border border-purple-500 text-purple-500 hover:bg-purple-50 disabled:bg-gray-100 rounded-lg transition-colors font-medium flex items-center justify-center gap-2 text-sm"
+                                  >
+                                    <RefreshCw size={14} />
+                                    Re-optimize Content
+                                  </button>
+                                </>
+                              );
+                            })()
+                          )}
+                          </div>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+
+              {/* Tags */}
+              <div className="space-y-4">
+                <label className="block text-lg font-semibold">Tags</label>
+                
+                <div className="flex gap-2">
+                  <input
+                    type="text"
+                    value={currentTag}
+                    onChange={(e) => setCurrentTag(e.target.value)}
+                    onKeyPress={handleTagKeyPress}
+                    placeholder="Add tag..."
+                    className={`flex-1 p-3 border rounded-xl ${
+                      isDarkMode 
+                        ? 'bg-gray-700 border-gray-600 text-white placeholder-gray-400 focus:border-blue-500' 
+                        : 'bg-white border-gray-300 focus:border-blue-500'
+                    } focus:outline-none focus:ring-2 focus:ring-blue-500/20 transition-colors`}
+                  />
+                  <button
+                    type="button"
+                    onClick={handleAddTag}
+                    className="px-4 py-3 bg-blue-500 hover:bg-blue-600 text-white rounded-xl transition-colors"
+                  >
+                    <Plus size={20} />
+                  </button>
+                </div>
+
+                {postData.tags.length > 0 && (
+                  <div className="flex flex-wrap gap-2">
+                    {postData.tags.map((tag, index) => (
+                      <span
+                        key={index}
+                        className={`inline-flex items-center gap-2 px-3 py-1 rounded-lg text-sm ${
+                          isDarkMode ? 'bg-gray-700 text-gray-300' : 'bg-gray-100 text-gray-700'
+                        }`}
+                      >
+                        #{tag}
+                        <button
+                          type="button"
+                          onClick={() => handleRemoveTag(tag)}
+                          className={`hover:text-red-500 transition-colors`}
+                        >
+                          <X size={14} />
+                        </button>
+                      </span>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              {/* Location */}
+              <div className="space-y-4">
+                <label className="block text-lg font-semibold">Location</label>
+                <div className="relative">
+                  <MapPin size={20} className={`absolute left-3 top-1/2 transform -translate-y-1/2 ${isDarkMode ? 'text-gray-400' : 'text-gray-500'}`} />
+                  <input
+                    type="text"
+                    value={postData.location}
+                    onChange={(e) => setPostData(prev => ({ ...prev, location: e.target.value }))}
+                    placeholder="Add location..."
+                    className={`w-full pl-11 pr-4 py-3 border rounded-xl ${
+                      isDarkMode 
+                        ? 'bg-gray-700 border-gray-600 text-white placeholder-gray-400 focus:border-blue-500' 
+                        : 'bg-white border-gray-300 focus:border-blue-500'
+                    } focus:outline-none focus:ring-2 focus:ring-blue-500/20 transition-colors`}
+                  />
+                </div>
+              </div>
+
+              {/* Scheduling */}
+              <div className="space-y-4">
+                <label className="block text-lg font-semibold">Schedule</label>
+                <div className="grid grid-cols-2 gap-4">
+                  <div className="relative">
+                    <Calendar size={20} className={`absolute left-3 top-1/2 transform -translate-y-1/2 ${isDarkMode ? 'text-gray-400' : 'text-gray-500'}`} />
+                    <input
+                      type="date"
+                      value={postData.scheduledDate}
+                      onChange={(e) => setPostData(prev => ({ ...prev, scheduledDate: e.target.value }))}
+                      required
+                      className={`w-full pl-11 pr-4 py-3 border rounded-xl ${
+                        isDarkMode 
+                          ? 'bg-gray-700 border-gray-600 text-white focus:border-blue-500' 
+                          : 'bg-white border-gray-300 focus:border-blue-500'
+                      } focus:outline-none focus:ring-2 focus:ring-blue-500/20 transition-colors`}
+                    />
+                  </div>
+                  <div className="relative">
+                    <Clock size={20} className={`absolute left-3 top-1/2 transform -translate-y-1/2 ${isDarkMode ? 'text-gray-400' : 'text-gray-500'}`} />
+                    <input
+                      type="time"
+                      value={postData.scheduledTime}
+                      onChange={(e) => setPostData(prev => ({ ...prev, scheduledTime: e.target.value }))}
+                      required
+                      className={`w-full pl-11 pr-4 py-3 border rounded-xl ${
+                        isDarkMode 
+                          ? 'bg-gray-700 border-gray-600 text-white focus:border-blue-500' 
+                          : 'bg-white border-gray-300 focus:border-blue-500'
+                      } focus:outline-none focus:ring-2 focus:ring-blue-500/20 transition-colors`}
+                    />
+                  </div>
+                </div>
+              </div>
+
+              {/* Action Buttons */}
+              <div className="flex gap-4 pt-6">
+                <button
+                  type="button"
+                  onClick={onCancel}
+                  className={`flex-1 py-3 px-6 border rounded-xl transition-colors ${
+                    isDarkMode 
+                      ? 'border-gray-600 text-gray-300 hover:bg-gray-700' 
+                      : 'border-gray-300 text-gray-700 hover:bg-gray-50'
+                  }`}
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  className="flex-1 py-3 px-6 bg-blue-500 hover:bg-blue-600 text-white rounded-xl transition-colors font-semibold"
+                >
+                  Schedule Post
+                </button>
+              </div>
+            </form>
+          </div>
+
+          {/* Right Side - Preview */}
+          <div className={`w-80 border-l ${isDarkMode ? 'border-gray-600 bg-gray-700/30' : 'border-gray-200 bg-gray-50/50'} p-6 overflow-y-auto`}>
+            <div className="space-y-6">
+              <h3 className="text-lg font-semibold">Preview</h3>
+              
+              {renderPreview()}
+
+              {/* Scheduling Info */}
+              {postData.scheduledDate && postData.scheduledTime && (
+                <div className={`p-4 rounded-xl ${isDarkMode ? 'bg-gray-700/50' : 'bg-blue-50'}`}>
+                  <h4 className={`font-semibold mb-2 ${isDarkMode ? 'text-blue-400' : 'text-blue-800'}`}>
+                    Scheduled for
+                  </h4>
+                  <p className={`text-sm ${isDarkMode ? 'text-gray-300' : 'text-gray-700'}`}>
+                    {new Date(`${postData.scheduledDate}T${postData.scheduledTime}`).toLocaleString()}
+                  </p>
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+
+        {/* Popups */}
+        {activePopup && createPortal(
+          <div className="fixed inset-0 z-50">
+            {/* Emoji Picker Popup */}
+            {activePopup === 'emoji' && (
+              <div
+                ref={el => popupRefs.current.emoji = el}
+                className={`absolute ${isDarkMode ? 'bg-gray-800 border-gray-600' : 'bg-white border-gray-200'} border rounded-xl shadow-2xl p-4 w-80 max-h-96 overflow-y-auto`}
+                style={getPopupPosition(emojiButtonRef)}
+              >
+                <div className="space-y-4">
+                  {/* Emoji Categories */}
+                  <div className="flex gap-1 overflow-x-auto pb-2">
+                    {Object.keys(EMOJI_DATABASE).map(category => (
+                      <button
+                        key={category}
+                        onClick={() => setEmojiCategory(category)}
+                        className={`px-3 py-1 text-xs rounded-lg whitespace-nowrap transition-colors ${
+                          emojiCategory === category
+                            ? 'bg-blue-500 text-white'
+                            : isDarkMode ? 'bg-gray-700 text-gray-300 hover:bg-gray-600' : 'bg-gray-100 text-gray-700 hover:bg-gray-200'
+                        }`}
+                      >
+                        {category}
+                      </button>
+                    ))}
+                  </div>
+
+                  {/* Recent Emojis */}
+                  {emojiCategory === 'recent' && (
+                    <div className="grid grid-cols-8 gap-2">
+                      {recentEmojis.map((emoji, index) => (
+                        <button
+                          key={index}
+                          onClick={() => handleEmojiSelect(emoji)}
+                          className={`p-2 text-lg hover:bg-gray-100 ${isDarkMode ? 'hover:bg-gray-700' : ''} rounded transition-colors`}
+                        >
+                          {emoji}
+                        </button>
+                      ))}
+                    </div>
+                  )}
+
+                  {/* Emoji Grid */}
+                  {emojiCategory !== 'recent' && (
+                    <div className="grid grid-cols-8 gap-1">
+                      {EMOJI_DATABASE[emojiCategory]?.slice(0, 48).map((emoji, index) => (
+                        <button
+                          key={index}
+                          onClick={() => handleEmojiSelect(emoji)}
+                          className={`p-2 text-lg hover:bg-gray-100 ${isDarkMode ? 'hover:bg-gray-700' : ''} rounded transition-colors`}
+                        >
+                          {emoji}
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              </div>
+            )}
+
+
+
+            {/* Template Library Popup */}
+            {activePopup === 'template' && (
+              <div
+                ref={el => popupRefs.current.template = el}
+                className={`absolute ${isDarkMode ? 'bg-gray-800 border-gray-600' : 'bg-white border-gray-200'} border rounded-xl shadow-2xl p-4 w-80 max-h-96 overflow-y-auto`}
+                style={getPopupPosition(templateButtonRef)}
+              >
+                <div className="space-y-4">
+                  <h4 className="font-semibold">Caption Templates</h4>
+                  <div className="space-y-2">
+                    {[
+                      "✨ New week, new goals! What's on your agenda?",
+                      "🌟 Grateful for moments like these...",
+                      "💫 Sometimes the best therapy is a good laugh",
+                      "🚀 Progress, not perfection",
+                      "🎯 Making it happen, one step at a time"
+                    ].map((template, index) => (
+                      <button
+                        key={index}
+                        onClick={() => {
+                          setPostData(prev => ({ ...prev, caption: template }));
+                          setActivePopup(null);
+                        }}
+                        className={`block w-full text-left p-3 text-sm rounded-lg hover:bg-gray-100 ${isDarkMode ? 'hover:bg-gray-700 text-gray-300' : 'text-gray-700'} transition-colors border ${isDarkMode ? 'border-gray-600' : 'border-gray-200'}`}
+                      >
+                        {template}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              </div>
+            )}
+          </div>,
+          document.body
+        )}
+
+        {/* Media Library Modal */}
+        {showMediaLibrary && (
+          <MediaLibrary
+            onMediaSelect={handleMediaSelect}
+            onClose={() => setShowMediaLibrary(false)}
+            isDarkMode={isDarkMode}
+          />
+        )}
+
+        {/* Hashtag Research Modal */}
+        <HashtagResearchModal
+          isOpen={showHashtagResearch}
+          onClose={() => setShowHashtagResearch(false)}
+          onHashtagSelect={handleHashtagSelect}
+          selectedPlatform={selectedPlatform}
+          isDarkMode={isDarkMode}
+        />
+      </div>
+    </div>,
+    document.body
+  )}
+    </>
+  );
+};
+
+export default InstagramPostCreator;

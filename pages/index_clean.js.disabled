@@ -1,0 +1,181 @@
+import React, { useState, useEffect } from "react";
+import Head from "next/head";
+import {
+  Search,
+  BarChart3,
+  Users,
+  Heart,
+  Eye,
+  Clock,
+  Star,
+  Target,
+  Lightbulb,
+  FileText,
+  Sparkles,
+  RefreshCw,
+  AlertCircle,
+  X,
+  ExternalLink,
+  ThumbsUp,
+  TrendingUp,
+  Zap,
+  ChevronRight,
+  Download,
+  Moon,
+  Sun,
+  Activity,
+  Calendar,
+  Award,
+  ArrowUp,
+  ArrowDown,
+  Menu,
+  ChevronLeft,
+  Home,
+  Cpu,
+  Copy
+} from "lucide-react";
+import {
+  LineChart,
+  Line,
+  AreaChart,
+  Area,
+  BarChart,
+  Bar,
+  XAxis,
+  YAxis,
+  CartesianGrid,
+  Tooltip,
+  Legend,
+  ResponsiveContainer,
+  PieChart,
+  Pie,
+  Cell
+} from 'recharts';
+
+const SocialContentAnalyzer = () => {
+  const [activeTab, setActiveTab] = useState("analyze");
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const [profileUrl, setProfileUrl] = useState("");
+  const [analyzingProfile, setAnalyzingProfile] = useState(false);
+  const [analysisResults, setAnalysisResults] = useState(null);
+  const [contentIdeas, setContentIdeas] = useState([]);
+  const [generatingIdeas, setGeneratingIdeas] = useState(false);
+  const [scriptTemplate, setScriptTemplate] = useState("");
+  const [loadingStage, setLoadingStage] = useState("");
+  const [loadingProgress, setLoadingProgress] = useState(0);
+  const [showSetup, setShowSetup] = useState(false);
+  const [darkMode, setDarkMode] = useState(false);
+  const [performanceData, setPerformanceData] = useState(null);
+  const [analyticsLoading, setAnalyticsLoading] = useState(false);
+
+  // Sidebar Navigation Structure - v1.5.0
+  const sidebarNavigation = {
+    'Viral Content Generator': [
+      { id: 'viral-hooks', label: 'Viral Hook Generator', icon: Zap, description: 'Generate viral hooks' },
+      { id: 'ideas', label: 'Content Ideas', icon: Lightbulb, description: 'AI-generated content ideas' },
+      { id: 'scripts', label: 'Script Creator', icon: FileText, description: 'Enhanced script templates' }
+    ],
+    'Creator Analysis & Mimicry Tool': [
+      { id: 'analyze', label: 'Profile Analysis', icon: BarChart3, description: 'Deep creator analysis' },
+      { id: 'analytics', label: 'Performance Analytics', icon: Activity, description: 'Data visualization' },
+      { id: 'mimic', label: 'Mimicry Strategy', icon: Target, description: 'Success replication' }
+    ]
+  };
+
+// CSV Export function
+  const exportToCSV = () => {
+    if (!performanceData) return;
+    
+    const csvData = performanceData.performanceOverTime.map(item => ({
+      Date: item.date,
+      'Views (K)': item.views,
+      'Likes (K)': item.likes,
+      'Engagement %': item.engagement
+    }));
+    
+    const csvContent = [
+      Object.keys(csvData[0]).join(','),
+      ...csvData.map(row => Object.values(row).join(','))
+    ].join('\\n');
+    
+    const blob = new Blob([csvContent], { type: 'text/csv' });
+    const url = window.URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'performance-analytics.csv';
+    a.click();
+    window.URL.revokeObjectURL(url);
+  };
+
+// PDF Export function
+  const exportToPDF = async () => {
+    if (!performanceData) return;
+    
+    const { jsPDF } = await import('jspdf');
+    const doc = new jsPDF();
+    
+    // Purple branding
+    doc.setFillColor(147, 51, 234); // Purple color
+    doc.rect(0, 0, 210, 30, 'F');
+    
+    // Title
+    doc.setTextColor(255, 255, 255);
+    doc.setFontSize(20);
+    doc.text('Performance Analytics Report', 20, 20);
+    
+    // Reset text color
+    doc.setTextColor(0, 0, 0);
+    doc.setFontSize(12);
+    
+    // Add metrics
+    doc.text('Key Metrics:', 20, 50);
+    doc.text(`Average Views: ${(performanceData.metrics.avgViews / 1000).toFixed(1)}K`, 20, 65);
+    doc.text(`Average Engagement: ${performanceData.metrics.avgEngagement}%`, 20, 75);
+    doc.text(`Total Views: ${(performanceData.metrics.totalViews / 1000000).toFixed(1)}M`, 20, 85);
+    doc.text(`Growth Trend: ${performanceData.metrics.growthTrend}%`, 20, 95);
+    
+    // Add data table
+    doc.text('Recent Performance:', 20, 115);
+    let yPos = 130;
+    performanceData.performanceOverTime.slice(-5).forEach((item, index) => {
+      doc.text(`${item.date}: ${item.views}K views, ${item.engagement}% engagement`, 20, yPos);
+      yPos += 10;
+    });
+    
+    doc.save('performance-report.pdf');
+  };
+
+  // Chart colors for dark/light mode
+  const chartColors = {
+    primary: darkMode ? '#8b5cf6' : '#7c3aed',
+    secondary: darkMode ? '#ec4899' : '#db2777',
+    accent: darkMode ? '#06b6d4' : '#0891b2',
+    success: darkMode ? '#10b981' : '#059669',
+    warning: darkMode ? '#f59e0b' : '#d97706',
+    background: darkMode ? '#374151' : '#ffffff',
+    text: darkMode ? '#f9fafb' : '#1f2937'
+  };
+
+  // Dark mode persistence and initialization
+  useEffect(() => {
+    const savedTheme = localStorage.getItem('darkMode');
+    if (savedTheme) {
+      setDarkMode(JSON.parse(savedTheme));
+    } else {
+      const prefersDark = window.matchMedia('(prefers-color-scheme: dark)').matches;
+      setDarkMode(prefersDark);
+    }
+  }, []);
+
+  useEffect(() => {
+    localStorage.setItem('darkMode', JSON.stringify(darkMode));
+    if (darkMode) {
+      document.documentElement.classList.add('dark');
+    } else {
+      document.documentElement.classList.remove('dark');
+    }
+  }, [darkMode]);
+
+  const toggleDarkMode = () => {
+    setDarkMode(!darkMode);
+  };

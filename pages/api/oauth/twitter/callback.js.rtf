@@ -1,0 +1,109 @@
+{\rtf1\ansi\ansicpg1252\cocoartf2822
+\cocoatextscaling0\cocoaplatform0{\fonttbl\f0\fswiss\fcharset0 Helvetica;}
+{\colortbl;\red255\green255\blue255;}
+{\*\expandedcolortbl;;}
+\margl1440\margr1440\vieww11520\viewh8400\viewkind0
+\pard\tx720\tx1440\tx2160\tx2880\tx3600\tx4320\tx5040\tx5760\tx6480\tx7200\tx7920\tx8640\pardirnatural\partightenfactor0
+
+\f0\fs24 \cf0 // pages/api/oauth/twitter/callback.js\
+// Twitter OAuth 2.0 callback handler\
+\
+export default async function handler(req, res) \{\
+  const \{ code, state, error \} = req.query;\
+\
+  if (error) \{\
+    console.error('Twitter OAuth error:', error);\
+    return res.redirect('/?error=twitter_auth_failed');\
+  \}\
+\
+  if (!code) \{\
+    return res.redirect('/?error=twitter_no_code');\
+  \}\
+\
+  try \{\
+    // Exchange code for access token using OAuth 2.0 PKCE\
+    const tokenResponse = await fetch('https://api.twitter.com/2/oauth2/token', \{\
+      method: 'POST',\
+      headers: \{\
+        'Content-Type': 'application/x-www-form-urlencoded',\
+        'Authorization': `Basic $\{Buffer.from(`$\{process.env.TWITTER_CLIENT_ID\}:$\{process.env.TWITTER_CLIENT_SECRET\}`).toString('base64')\}`\
+      \},\
+      body: new URLSearchParams(\{\
+        code: code,\
+        grant_type: 'authorization_code',\
+        client_id: process.env.TWITTER_CLIENT_ID,\
+        redirect_uri: process.env.TWITTER_REDIRECT_URI || `$\{process.env.NEXT_PUBLIC_BASE_URL\}/api/oauth/twitter/callback`,\
+        code_verifier: 'demo_code_verifier' // In production, retrieve this from session/storage\
+      \})\
+    \});\
+\
+    const tokenData = await tokenResponse.json();\
+\
+    if (!tokenResponse.ok) \{\
+      throw new Error(tokenData.error_description || 'Token exchange failed');\
+    \}\
+\
+    // Get user profile information\
+    const profileResponse = await fetch('https://api.twitter.com/2/users/me', \{\
+      headers: \{\
+        'Authorization': `Bearer $\{tokenData.access_token\}`\
+      \}\
+    \});\
+\
+    const profileData = await profileResponse.json();\
+\
+    if (!profileResponse.ok) \{\
+      throw new Error('Failed to fetch Twitter profile');\
+    \}\
+\
+    const user = profileData.data;\
+    if (!user) \{\
+      throw new Error('No Twitter user data found');\
+    \}\
+\
+    // Save account to our system\
+    const accountData = \{\
+      platform: 'TWITTER',\
+      username: user.username,\
+      userId: user.id,\
+      accessToken: tokenData.access_token,\
+      refreshToken: tokenData.refresh_token\
+    \};\
+\
+    const saveResponse = await fetch(`$\{process.env.NEXT_PUBLIC_BASE_URL || 'http://localhost:3000'\}/api/social-auth/accounts`, \{\
+      method: 'POST',\
+      headers: \{\
+        'Content-Type': 'application/json',\
+      \},\
+      body: JSON.stringify(accountData)\
+    \});\
+\
+    if (!saveResponse.ok) \{\
+      throw new Error('Failed to save account');\
+    \}\
+\
+    // Close popup and redirect\
+    res.send(`\
+      <html>\
+        <body>\
+          <script>\
+            if (window.opener) \{\
+              window.opener.postMessage(\{ type: 'OAUTH_SUCCESS', platform: 'TWITTER' \}, '*');\
+              window.close();\
+            \} else \{\
+              window.location.href = '/?success=twitter_connected';\
+            \}\
+          </script>\
+          <div style="text-align: center; padding: 50px; font-family: Arial, sans-serif;">\
+            <h2>Twitter Connected Successfully!</h2>\
+            <p>You can close this window.</p>\
+          </div>\
+        </body>\
+      </html>\
+    `);\
+\
+  \} catch (error) \{\
+    console.error('Twitter OAuth callback error:', error);\
+    res.redirect(`/?error=twitter_auth_error&message=$\{encodeURIComponent(error.message)\}`);\
+  \}\
+\}}
